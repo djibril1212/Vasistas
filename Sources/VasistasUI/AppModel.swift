@@ -56,6 +56,7 @@ public struct PhoneState {
 @MainActor
 public final class AppModel: ObservableObject {
     @Published public var state = PhoneState()
+    @Published var showingApps = false
     public let store: Store
     let phone: any PhoneControl & Sendable
     /// The real runner, absent when the app is drawn with a pretend phone.
@@ -147,6 +148,7 @@ public final class AppModel: ObservableObject {
     }
 
     private func disconnect(_ connection: PhoneState.Connection) {
+        if showingApps { showingApps = false }
         inputGeneration += 1
         pendingKeys?.cancel()
         pendingKeys = nil
@@ -193,6 +195,8 @@ public final class AppModel: ObservableObject {
     public func swipe(_ start: CGPoint, _ end: CGPoint) {
         perform { try $0.swipe(x1: start.x, y1: start.y, x2: end.x, y2: end.y) }
     }
+
+    func openApp(_ bundle: String) { perform { try $0.open(bundle: bundle) } }
 
     public func home() { perform { try $0.home() } }
 

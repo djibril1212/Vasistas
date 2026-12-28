@@ -72,6 +72,9 @@ private struct PhoneCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            Button("Open iPhone App…") { model.showingApps = true }
+                .keyboardShortcut("o")
+                .disabled(!model.canControl || model.showingApps)
             Button("Save Screenshot…", action: model.saveScreenshot).keyboardShortcut("s").disabled(!model.canControl)
         }
         SidebarCommands()

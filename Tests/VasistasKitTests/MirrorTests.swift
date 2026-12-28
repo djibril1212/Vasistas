@@ -19,6 +19,38 @@ final class MirrorTests: XCTestCase {
         return model
     }
 
+    func testAppSearchRanksNamesAndKeepsDistinctAppsWithTheSameName() {
+        let apps = [
+            App(name: "Write", bundle: "example.notes"),
+            App(name: "Quick Notes", bundle: "example.quick"),
+            App(name: "Notes Pro", bundle: "example.pro"),
+            App(name: "Notes", bundle: "example.one"),
+            App(name: "Notes", bundle: "example.two"),
+            App(name: "Notes", bundle: "example.two"),
+            App(name: "Météo", bundle: "example.weather")
+        ]
+        XCTAssertEqual(AppSearch.matches(apps, query: " NOTES ").map(\.bundle),
+                       ["example.one", "example.two", "example.pro", "example.quick", "example.notes"])
+        XCTAssertEqual(AppSearch.matches(apps, query: "meteo").first?.name, "Météo")
+        XCTAssertEqual(AppSearch.matches(apps, query: "example.one").count, 1)
+        XCTAssertTrue(AppSearch.matches(apps, query: "nothing").isEmpty)
+    }
+
+    @MainActor func testOpeningAnAppUsesItsExactBundle() async {
+        let opened = expectation(description: "Open selected app")
+        let model = mirror { _, payload, _ in
+            XCTAssertEqual(payload["cmd"] as? String, "open")
+            XCTAssertEqual(payload["bundle"] as? String, "example.two")
+            opened.fulfill()
+            return (["ok": true], Data())
+        }
+        model.openApp("example.two")
+        await fulfillment(of: [opened], timeout: 2)
+        model.showingApps = true
+        model.leaveMirror()
+        XCTAssertFalse(model.showingApps)
+    }
+
     @MainActor func testBufferedKeysLeaveBeforeNextTap() async {
         let typed = expectation(description: "Typed")
         let tapped = expectation(description: "Tapped")

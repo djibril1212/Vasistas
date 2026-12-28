@@ -46,7 +46,9 @@ agent doesn't have to ask.
 
 - **iPhone**: the live screen. Click to tap, drag to swipe, type and paste from
   your keyboard. Home, back, app switcher, rotation and both clipboards are in
-  the toolbar and the menu bar.
+  the toolbar and the menu bar. Press **⌘O** to search installed apps by name
+  or bundle identifier. Choose a result with the arrow keys and press Return
+  to open it. The list is discarded when the picker closes.
 - **Activity**: what your agents did.
 - **Agents**: connect Open Code, Claude Code or Codex in one click.
 - **Setup**: what is missing, and a button to set up your iPhone.

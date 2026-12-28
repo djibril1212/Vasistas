@@ -33,6 +33,9 @@ struct PhoneView: View {
         .navigationTitle("iPhone")
         .navigationSubtitle(state.summary)
         .toolbar { toolbar }
+        .sheet(isPresented: $model.showingApps, onDismiss: { focused = true }) {
+            AppPicker(model: model)
+        }
         .inspector(isPresented: $inspector) {
             Inspector(model: model).inspectorColumnWidth(min: 240, ideal: 280, max: 360)
         }
@@ -78,6 +81,8 @@ struct PhoneView: View {
                     .help("Home Screen (⇧⌘H)")
                 Button { model.gesture(.appSwitcher) } label: { Label("App Switcher", systemImage: "square.on.square") }
                     .help("App Switcher (⌃⌘H)")
+                Button { model.showingApps = true } label: { Label("Open App", systemImage: "square.grid.2x2") }
+                    .help("Open an iPhone app (⌘O)")
                 Button(action: model.rotate) { Label("Rotate", systemImage: "rotate.right") }
                     .help("Turn the iPhone (⌘→)")
                 Menu {
@@ -97,7 +102,7 @@ struct PhoneView: View {
     }
 
     private func type(_ press: KeyPress) -> KeyPress.Result {
-        guard model.canControl, press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+        guard model.canControl, !model.showingApps, press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
         switch press.key {
         case .return: model.key("\n")
         case .delete: model.key("\u{8}")
