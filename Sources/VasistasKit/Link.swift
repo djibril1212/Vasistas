@@ -1,0 +1,59 @@
+import Foundation
+
+/// One request to the runner: a JSON line out, then a JSON line and optional bytes back.
+enum Link {
+    static let port = 27183
+
+    struct Unreachable: Error {}
+
+    static func request(_ address: String, _ payload: [String: Any], timeout: Int = 60) throws -> ([String: Any], Data) {
+        var hints = addrinfo()
+        hints.ai_socktype = SOCK_STREAM
+        var found: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(address, String(port), &hints, &found) == 0, let info = found else { throw Unreachable() }
+        defer { freeaddrinfo(found) }
+        let descriptor = socket(info.pointee.ai_family, info.pointee.ai_socktype, info.pointee.ai_protocol)
+        guard descriptor >= 0 else { throw Unreachable() }
+        defer { close(descriptor) }
+        var limit = timeval(tv_sec: timeout, tv_usec: 0)
+        var connectLimit: Int32 = 5
+        var on: Int32 = 1
+        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(descriptor, IPPROTO_TCP, TCP_CONNECTIONTIMEOUT, &connectLimit, socklen_t(MemoryLayout<Int32>.size))
+        guard connect(descriptor, info.pointee.ai_addr, info.pointee.ai_addrlen) == 0 else { throw Unreachable() }
+
+        var message = try JSONSerialization.data(withJSONObject: payload)
+        message.append(0x0A)
+        try message.withUnsafeBytes { bytes in
+            var sent = 0
+            while sent < bytes.count {
+                let count = send(descriptor, bytes.baseAddress! + sent, bytes.count - sent, 0)
+                guard count > 0 else { throw Unreachable() }
+                sent += count
+            }
+        }
+
+        var received = Data()
+        var chunk = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            if let reply = try parse(received) { return reply }
+            let count = recv(descriptor, &chunk, chunk.count, 0)
+            // The command may have run, so this is not safe to repeat.
+            guard count > 0 else { throw Failure("The iPhone stopped answering. Check the screen before retrying.") }
+            received.append(contentsOf: chunk[0..<count])
+        }
+    }
+
+    /// Returns nil until the header line and every announced byte have arrived.
+    static func parse(_ data: Data) throws -> ([String: Any], Data)? {
+        guard let end = data.firstIndex(of: 0x0A) else { return nil }
+        guard let header = try JSONSerialization.jsonObject(with: data[data.startIndex..<end]) as? [String: Any],
+              let count = header["bytes"] as? Int, count >= 0, count < 50_000_000 else {
+            throw Failure("Unreadable reply from the iPhone.")
+        }
+        let body = data[data.index(after: end)...]
+        return body.count >= count ? (header, Data(body.prefix(count))) : nil
+    }
+}
