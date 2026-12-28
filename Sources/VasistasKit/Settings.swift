@@ -12,6 +12,13 @@ public struct Config: Codable, Equatable {
     public var bundleIdentifier: String { "dev.vasistas.\(team.lowercased()).runner" }
 }
 
+/// Its own type, so that no fallback swallows it.
+public struct Paused: LocalizedError {
+    public var errorDescription: String? {
+        "The user paused phone access. Stop here; they can allow it again with `vasistas resume`."
+    }
+}
+
 /// What the Mac needs to talk to a running runner.
 struct Session: Codable {
     var token: String
@@ -57,7 +64,7 @@ public struct Store {
     }
     /// Agents call this right before acting: a pause can arrive while an action is being prepared.
     public func requireActive() throws {
-        if paused { throw Failure("The user paused phone access. Stop here; they can allow it again with `vasistas resume`.") }
+        if paused { throw Paused() }
     }
     public func setPaused(_ paused: Bool) throws {
         let url = try url("paused")

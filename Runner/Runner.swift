@@ -127,9 +127,9 @@ final class VasistasRunner: XCTestCase {
         var found: [[String: Any]] = []
         var keyboard = false
 
-        func walk(_ node: XCUIElementSnapshot) {
+        func walk(_ node: XCUIElementSnapshot, _ origin: CGPoint) {
             let type = node.elementType
-            let frame = node.frame
+            let frame = node.frame.offsetBy(dx: origin.x, dy: origin.y)
             // The keys of the on-screen keyboard would drown everything else.
             if type == .keyboard { if bounds.intersects(frame) { keyboard = true }; return }
             let label = node.label.isEmpty ? node.placeholderValue ?? "" : node.label
@@ -141,9 +141,15 @@ final class VasistasRunner: XCTestCase {
                               "value": String(value.prefix(200)), "x": Int(frame.midX), "y": Int(frame.midY),
                               "width": Int(frame.width), "height": Int(frame.height)])
             }
-            node.children.forEach(walk)
+            for child in node.children {
+                // What another process draws, a widget for one, counts from its own corner.
+                let inner = child.frame
+                let restarts = inner.origin == .zero && frame.origin != .zero &&
+                    abs(inner.width - frame.width) < 1 && abs(inner.height - frame.height) < 1
+                walk(child, restarts ? frame.origin : origin)
+            }
         }
-        roots.forEach(walk)
+        roots.forEach { walk($0, .zero) }
 
         let body = try? JSONSerialization.data(withJSONObject: ["elements": found, "keyboard": keyboard])
         return ([:], body ?? Data())

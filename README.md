@@ -122,6 +122,8 @@ vasistas clipboard [TEXT]
 - Names come from what each app tells VoiceOver. Where an app says nothing,
   the agent has the picture and the text read from it, which misses icons and
   single characters.
+- Apps and web pages choose their own names, so a button can be named other
+  than what it shows. The agent gets the picture too, but it can be fooled.
 - Portrait is what has been tested.
 - Touch, typing and element names rely on private XCTest interfaces, so a new iOS or Xcode can
   break them.

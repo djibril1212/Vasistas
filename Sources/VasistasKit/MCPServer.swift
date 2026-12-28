@@ -77,7 +77,9 @@ public struct MCPServer {
         case "phone_tap":
             var x = number("x"), y = number("y")
             if let query = arguments["text"] as? String, !query.isEmpty {
-                let word = try Look.read(try phone.screen(), from: phone).find(query)
+                let look = try Look.read(try phone.screen(), from: phone)
+                try store.requireActive()
+                let word = try look.find(query)
                 (x, y) = (Double(word.x), Double(word.y))
             }
             guard let x, let y else { throw Failure("Give either “text” or both “x” and “y”.") }
@@ -127,7 +129,9 @@ public struct MCPServer {
             let apps = try phone.apps().filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
             return [Self.text(apps.map { "\($0.name) — \($0.bundle)" }.joined(separator: "\n"))]
         case "phone_clipboard_read":
-            return [Self.text(try phone.readClipboard())]
+            let text = try phone.readClipboard()
+            try store.requireActive()
+            return [Self.text(text)]
         case "phone_clipboard_write":
             try phone.writeClipboard(try string("text"))
             return [Self.text("The iPhone clipboard now holds that text.")]
@@ -138,6 +142,8 @@ public struct MCPServer {
 
     private func picture(_ screen: Screen) throws -> [[String: Any]] {
         let look = try Look.read(screen, from: phone)
+        // A pause can arrive while the picture is being read.
+        try store.requireActive()
         return [
             ["type": "image", "data": try ScreenText.pointSized(screen).base64EncodedString(), "mimeType": "image/jpeg"],
             Self.text(look.description)
