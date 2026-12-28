@@ -25,6 +25,12 @@ public struct Paused: LocalizedError {
     }
 }
 
+public struct RunnerStopped: LocalizedError {
+    public var errorDescription: String? {
+        "Runner stopped on the Mac. Choose Start Runner in Vasistas or run `vasistas start`."
+    }
+}
+
 /// What the Mac needs to talk to a running runner.
 struct Session: Codable {
     var token: String
@@ -63,6 +69,15 @@ public struct Store {
         return config
     }
     public func save(_ config: Config) throws { try write(config, "config.json") }
+
+    /// An explicit stop survives the mirror's refresh loop and other Mac clients.
+    public var runnerStopped: Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent("runner-stopped").path)
+    }
+    func setRunnerStopped(_ stopped: Bool) throws { try flag("runner-stopped", stopped) }
+    func requireRunnerEnabled() throws {
+        if runnerStopped { throw RunnerStopped() }
+    }
 
     /// Whether agents act without asking first. Off unless the user turned it on.
     public var autonomous: Bool {

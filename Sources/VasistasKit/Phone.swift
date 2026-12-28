@@ -74,11 +74,23 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         return (try? Link.request(address, ["cmd": "ping", "token": session.token], timeout: 10))?.0["ok"] as? Bool == true
     }
 
-    /// Builds, signs and launches the runner unless it already answers.
-    public func start() throws {
+    private func withRunnerLock(_ body: () throws -> Void) throws {
         let lock = Darwin.open(try store.url("start.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard lock >= 0 else { throw Failure("Cannot open the runner lock.") }
         defer { Darwin.close(lock) }
-        flock(lock, LOCK_EX)
+        guard flock(lock, LOCK_EX) == 0 else { throw Failure("Cannot lock the runner.") }
+        try body()
+    }
+
+    public func start() throws {
+        try withRunnerLock {
+            let wasStopped = store.runnerStopped
+            try launch()
+            if wasStopped { try store.setRunnerStopped(false) }
+        }
+    }
+
+    private func launch() throws {
         if isRunning { return }
         let config = try store.config()
         let project = URL(fileURLWithPath: config.runner).appendingPathComponent("VasistasRunner.xcodeproj").path
@@ -148,10 +160,18 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         return "The runner couldn't start. " + (error.map(String.init) ?? "See ~/.vasistas/\(log).")
     }
 
-    public func stop() {
-        guard let session = store.read(Session.self, "session.json"), let address = session.address else { return }
-        _ = try? Link.request(address, ["cmd": "stop", "token": session.token], timeout: 10)
-        try? FileManager.default.removeItem(at: store.folder.appendingPathComponent("session.json"))
+    public func stop() throws {
+        // Block new requests immediately, even while a build holds the lock.
+        try store.setRunnerStopped(true)
+        try withRunnerLock {
+            try store.setRunnerStopped(true)
+            guard let session = store.read(Session.self, "session.json"), let address = session.address else { return }
+            guard let reply = try? Link.request(address, ["cmd": "stop", "token": session.token], timeout: 10),
+                  reply.0["ok"] as? Bool == true else {
+                throw Failure("Reconnection is off. The iPhone did not confirm the stop. To block access there, open Vasistas and tap Stop access.")
+            }
+            try FileManager.default.removeItem(at: store.folder.appendingPathComponent("session.json"))
+        }
     }
 
     @discardableResult
@@ -160,6 +180,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         let slow = ["url", "siri", "open"].contains(payload["cmd"] as? String)
         let patience = (slow ? 150 : 60) + (payload["text"] as? String ?? "").count / 10
         func attempt() throws -> ([String: Any], Data) {
+            try store.requireRunnerEnabled()
             guard let session = store.read(Session.self, "session.json"), let address = session.address else {
                 throw Link.Unreachable()
             }
@@ -171,7 +192,10 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         let reply: ([String: Any], Data)
         do { reply = try attempt() } catch is Link.Unreachable {
             // Nothing was sent, so starting the runner is safe.
-            try start()
+            try withRunnerLock {
+                try store.requireRunnerEnabled()
+                try launch()
+            }
             // A touch or text was chosen on a screen that may be long gone by now.
             if ["tap", "swipe", "pinch", "back", "type"].contains(payload["cmd"] as? String) {
                 throw Failure("The connection to the iPhone had to be restarted. Nothing was sent: "

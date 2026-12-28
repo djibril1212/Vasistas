@@ -52,6 +52,21 @@ final class VasistasKitTests: XCTestCase {
     private var phone: FakePhone!
     private var server: MCPServer!
 
+    func testStopBlocksMirrorAndOtherClientsUntilExplicitStart() throws {
+        let mirror = Phone(store: store)
+        try mirror.stop()
+        try mirror.stop()
+        let agent = Phone(store: Store(folder: store.folder))
+        XCTAssertThrowsError(try mirror.screen()) { XCTAssertTrue($0 is RunnerStopped) }
+        XCTAssertThrowsError(try agent.home()) { XCTAssertTrue($0 is RunnerStopped) }
+        XCTAssertFalse(store.paused)
+        try store.setPaused(true)
+        XCTAssertThrowsError(try mirror.start()) // No device configured in this temporary store.
+        XCTAssertTrue(store.runnerStopped, "A failed start must leave reconnection disabled")
+        XCTAssertThrowsError(try agent.screen()) { XCTAssertTrue($0 is RunnerStopped) }
+        XCTAssertTrue(store.paused)
+    }
+
     override func setUp() {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         store = Store(folder: folder)

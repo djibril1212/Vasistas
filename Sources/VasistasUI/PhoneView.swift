@@ -38,7 +38,15 @@ struct PhoneView: View {
     }
 
     @ViewBuilder private var message: some View {
-        let failure: String? = { if case .failed(let message) = state.connection { return message } else { return nil } }()
+        let failure: String? = {
+            if model.changingRunner { return state.progress ?? "Updating session…" }
+            switch state.connection {
+            case .failed(let message): return message
+            case .stopped: return "Runner stopped. Your iPhone will stay disconnected until you start it again."
+            case .blocked: return "Access stopped on your iPhone. Open Vasistas there and tap Allow again to reconnect."
+            default: return nil
+            }
+        }()
         if let text = state.notice ?? failure {
             VStack(spacing: 10) {
                 Text(text)
@@ -46,8 +54,9 @@ struct PhoneView: View {
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
-                if state.notice == nil {
-                    Button("Try Again", action: model.retry)
+                if state.notice == nil && !model.changingRunner {
+                    if state.connection == .stopped { Button("Start Runner", action: model.toggleRunner) }
+                    else { Button("Try Again", action: model.retry) }
                 }
             }
             .padding(14)

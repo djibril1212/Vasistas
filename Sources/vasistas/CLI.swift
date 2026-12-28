@@ -79,7 +79,7 @@ enum CLI {
         switch arguments.first {
         case "setup": try setup(rest, store)
         case "start": try phone.start()
-        case "stop": phone.stop(); print("Runner stopped.")
+        case "stop": try phone.stop(); print("Runner stopped.")
         case "mcp":
             phone.beforeSending = { try store.requireActive() }
             MCPServer(phone: phone, store: store).run()

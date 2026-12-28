@@ -5,7 +5,7 @@ import VasistasKit
 /// What the app knows about the iPhone right now.
 public struct PhoneState {
     public enum Connection: Equatable {
-        case connecting, live
+        case connecting, live, stopped, blocked
         case failed(String)
     }
 
@@ -27,12 +27,14 @@ public struct PhoneState {
 
     /// An agent touched the phone or looked at it a moment ago.
     public var working: Bool {
-        !paused && activities.last.map { now.timeIntervalSince($0.date) < 6 } == true
+        connection == .live && !paused && activities.last.map { now.timeIntervalSince($0.date) < 6 } == true
     }
 
     var headline: (String, String) {
-        if paused { return ("Agents are", "paused.") }
         switch connection {
+        case .stopped: return ("Runner", "stopped.")
+        case .blocked: return ("Access stopped", "on iPhone.")
+        case _ where paused: return ("Agents are", "paused.")
         case .connecting: return ("Reaching your", "iPhone…")
         case .failed: return ("Your iPhone", "is out of reach.")
         case .live: return working ? ("An agent is", "at work.") : ("Your iPhone,", "on your Mac.")
@@ -41,6 +43,8 @@ public struct PhoneState {
 
     var summary: String {
         switch connection {
+        case .stopped: return "Runner stopped"
+        case .blocked: return "Access stopped on iPhone"
         case .connecting: return progress ?? "Connecting"
         case .failed: return "Not connected"
         case .live: return paused ? "Live · agents paused" : "Live"
@@ -63,11 +67,13 @@ public final class AppModel: ObservableObject {
     private var seen: UUID?
     private var noticeNumber = 0
     private var retryNow = false
+    @Published private(set) var changingRunner = false
 
     public init(phone: any PhoneControl & Sendable, store: Store) {
         self.phone = phone
         self.store = store
         runner = phone as? Phone
+        if store.runnerStopped { state.connection = .stopped }
         state.paused = store.paused
         state.autonomous = store.autonomous
         state.activities = store.activities()
@@ -85,10 +91,17 @@ public final class AppModel: ObservableObject {
         let phone = phone
         var shown: Data?
         while !Task.isCancelled {
+            if changingRunner || store.runnerStopped {
+                if state.connection != .stopped { disconnect(.stopped) }
+                shown = nil
+                try? await Task.sleep(for: .milliseconds(300))
+                continue
+            }
             do {
                 let screen = try await Task.detached { try phone.screen() }.value
+                guard !Task.isCancelled, !changingRunner, !store.runnerStopped else { continue }
                 // A still screen costs nothing to leave as it is.
-                if screen.jpeg != shown {
+                if state.image == nil || screen.jpeg != shown {
                     shown = screen.jpeg
                     state.image = NSImage(data: screen.jpeg)
                     state.points = CGSize(width: screen.width, height: screen.height)
@@ -97,8 +110,11 @@ public final class AppModel: ObservableObject {
                 if state.progress != nil { state.progress = nil }
                 try? await Task.sleep(for: .milliseconds(80))
             } catch {
-                state.connection = .failed(error.localizedDescription)
-                state.progress = nil
+                guard !Task.isCancelled, !changingRunner else { continue }
+                shown = nil
+                if error is RunnerStopped { disconnect(.stopped); continue }
+                if (error as? Paused)?.onPhone == true { disconnect(.blocked) }
+                else { disconnect(.failed(error.localizedDescription)) }
                 // A failed start means a build: don't insist, unless asked to.
                 retryNow = false
                 for _ in 0..<100 where !retryNow && !Task.isCancelled {
@@ -106,6 +122,14 @@ public final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    private func disconnect(_ connection: PhoneState.Connection) {
+        state.connection = connection
+        state.progress = nil
+        state.image = nil
+        state.ripples = []
+        typed = ""
     }
 
     public func retry() {
@@ -116,6 +140,10 @@ public final class AppModel: ObservableObject {
     /// Follows what agents do, and the switches set from elsewhere.
     private func follow() async {
         while !Task.isCancelled {
+            if !changingRunner {
+                if store.runnerStopped && state.connection != .stopped { disconnect(.stopped) }
+                if !store.runnerStopped && state.connection == .stopped { retry() }
+            }
             let activities = store.activities()
             // Ages are shown in seconds: redrawing more often than that shows nothing new.
             if Date().timeIntervalSince(state.now) >= 1 { state.now = Date() }
@@ -158,6 +186,7 @@ public final class AppModel: ObservableObject {
 
     /// Keys pressed while the previous ones are on their way leave together.
     public func key(_ characters: String) {
+        guard state.connection == .live, !changingRunner else { return }
         let idle = typed.isEmpty
         typed += characters
         guard idle else { return }
@@ -165,11 +194,12 @@ public final class AppModel: ObservableObject {
             try? await Task.sleep(for: .milliseconds(120))
             let text = typed
             typed = ""
-            perform { try $0.type(text) }
+            if !text.isEmpty { perform { try $0.type(text) } }
         }
     }
 
     public func fetchClipboard() {
+        guard state.connection == .live, !changingRunner else { return }
         let phone = phone
         queue.async { [weak self] in
             let result = Result { try phone.readClipboard() }
@@ -221,15 +251,27 @@ public final class AppModel: ObservableObject {
         state.activities = []
     }
 
-    public func stopRunner() {
-        guard let runner else { return }
-        queue.async { [weak self] in
-            runner.stop()
-            DispatchQueue.main.async { self?.notify("Runner stopped.") }
+    func toggleRunner() {
+        guard let runner, !changingRunner else { return }
+        let starting = store.runnerStopped
+        changingRunner = true
+        disconnect(.stopped)
+        Task {
+            defer { changingRunner = false }
+            do {
+                try await Task.detached {
+                    if starting { try runner.start() } else { try runner.stop() }
+                }.value
+                if starting { retry() }
+            } catch {
+                if store.runnerStopped { notify(error.localizedDescription) }
+                else { disconnect(.failed(error.localizedDescription)) }
+            }
         }
     }
 
     private func perform(then done: String? = nil, _ action: @escaping @Sendable (any PhoneControl) throws -> Void) {
+        guard state.connection == .live, !changingRunner else { return }
         let phone = phone
         queue.async { [weak self] in
             let message: String?

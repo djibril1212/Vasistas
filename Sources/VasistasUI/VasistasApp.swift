@@ -117,7 +117,8 @@ private struct MenuBarMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text(model.state.paused ? "Agents are paused"
+        Text(model.state.connection == .stopped || model.state.connection == .blocked ? model.state.summary
+             : model.state.paused ? "Agents are paused"
              : model.state.working ? "An agent is at work" : "Agents may use your iPhone")
         Button(model.state.paused ? "Allow Agents" : "Pause Agents", action: model.togglePause)
         Divider()
@@ -126,7 +127,8 @@ private struct MenuBarMenu: View {
             NSApp.activate()
         }
         SettingsLink { Text("Settings…") }
-        Button("Stop Runner", action: model.stopRunner)
+        Button(model.state.connection == .stopped ? "Start Runner" : "Stop Runner", action: model.toggleRunner)
+            .disabled(model.changingRunner)
         Divider()
         Button("Quit Vasistas") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

@@ -146,7 +146,9 @@ claude mcp add --scope user vasistas -- ~/.local/bin/vasistas mcp
 Then ask for something: *"Open Calculator on my iPhone and compute 12 × 34."*
 
 The runner starts by itself on the first request and stops after 30 minutes
-without one. `vasistas stop` ends it sooner.
+without one. **Stop Runner** or `vasistas stop` also turns off automatic
+reconnection for the mirror and agents. Choose **Start Runner** or run
+`vasistas start` to reconnect. This leaves the iPhone's access switch alone.
 
 ## Command line
 
