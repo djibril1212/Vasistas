@@ -3,14 +3,16 @@ import XCTest
 
 private final class FakePhone: PhoneControl {
     var calls: [String] = []
-    func screen() throws -> Screen { throw Failure("no screen") }
+    var onLookup: () -> Void = {}
+    func screen() throws -> Screen { onLookup(); return Screen(jpeg: Data(), width: 400, height: 800) }
     func tap(x: Double, y: Double, hold: Double, double: Bool) throws { calls.append("tap \(x) \(y) \(hold) \(double)") }
     func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double) throws { calls.append("swipe") }
     func type(_ text: String) throws { calls.append("type \(text)") }
     func home() throws { calls.append("home") }
     func open(bundle: String) throws { calls.append("open \(bundle)") }
     func apps() throws -> [App] {
-        [App(name: "Notes", bundle: "com.apple.mobilenotes"), App(name: "Voice Memos", bundle: "com.apple.VoiceMemos"),
+        onLookup()
+        return [App(name: "Notes", bundle: "com.apple.mobilenotes"), App(name: "Voice Memos", bundle: "com.apple.VoiceMemos"),
          App(name: "Keynote", bundle: "com.apple.Keynote")]
     }
     func readClipboard() throws -> String { "copied" }
@@ -73,6 +75,21 @@ final class VasistasKitTests: XCTestCase {
         XCTAssertEqual(phone.calls, [])
         try store.setPaused(false)
         XCTAssertFalse(try call("phone_home").failed)
+    }
+
+    func testPauseDuringPreparationStopsTheAction() throws {
+        phone.onLookup = { [store] in try? store?.setPaused(true) }
+        XCTAssertTrue(try call("phone_open_app", ["app": "notes"]).failed)
+        try store.setPaused(false)
+        XCTAssertTrue(try call("phone_swipe", ["direction": "up"]).failed)
+        XCTAssertEqual(phone.calls, [])
+    }
+
+    func testCommandIsCheckedRightBeforeItLeaves() throws {
+        try store.write(Session(token: "t", address: "::1"), "session.json")
+        let real = Phone(store: store)
+        real.beforeSending = { throw Failure("cancelled") }
+        XCTAssertThrowsError(try real.home()) { XCTAssertEqual($0.localizedDescription, "cancelled") }
     }
 
     func testFindingTextPrefersExactAndRefusesGuesses() throws {

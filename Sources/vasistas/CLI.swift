@@ -43,7 +43,9 @@ enum CLI {
         case "start": try phone.start()
         case "stop": phone.stop(); print("Runner stopped.")
         case "view": Window.open(phone: phone, store: store)
-        case "mcp": MCPServer(phone: phone, store: store).run()
+        case "mcp":
+            phone.beforeSending = { try store.requireActive() }
+            MCPServer(phone: phone, store: store).run()
         case "pause": try store.setPaused(true); print("Agents are cut off until `vasistas resume`.")
         case "resume": try store.setPaused(false); print("Agents may use the iPhone again.")
         case "doctor": try doctor(store, phone)

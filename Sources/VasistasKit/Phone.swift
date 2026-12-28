@@ -24,6 +24,8 @@ public protocol PhoneControl {
 public final class Phone: PhoneControl, @unchecked Sendable {
     private let store: Store
     public var log: (String) -> Void = { _ in }
+    /// Checked right before each command leaves, including after a slow start. Throwing cancels it.
+    public var beforeSending: () throws -> Void = {}
 
     public init(store: Store = Store()) { self.store = store }
 
@@ -117,6 +119,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             guard let session = store.read(Session.self, "session.json"), let address = session.address else {
                 throw Link.Unreachable()
             }
+            try beforeSending()
             var payload = payload
             payload["token"] = session.token
             return try Link.request(address, payload)

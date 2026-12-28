@@ -46,7 +46,7 @@ NSString *VasistasType(NSString *text) {
             return Unavailable;
         }
         id path = ((id (*)(id, SEL))objc_msgSend)([pathClass alloc], initPath);
-        ((void (*)(id, SEL, NSString *, double, NSUInteger, BOOL))objc_msgSend)(path, typeText, text, 0, 30, NO);
+        ((void (*)(id, SEL, NSString *, double, NSUInteger, BOOL))objc_msgSend)(path, typeText, text, 0, 30, YES); // YES keeps the text out of XCTest logs
         return Synthesize(path, text.length / 15.0);
     } @catch (NSException *exception) {
         return exception.reason ?: Unavailable;

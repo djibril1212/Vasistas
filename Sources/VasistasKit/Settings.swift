@@ -55,6 +55,10 @@ public struct Store {
     public var paused: Bool {
         get { FileManager.default.fileExists(atPath: folder.appendingPathComponent("paused").path) }
     }
+    /// Agents call this right before acting: a pause can arrive while an action is being prepared.
+    public func requireActive() throws {
+        if paused { throw Failure("The user paused phone access. Stop here; they can allow it again with `vasistas resume`.") }
+    }
     public func setPaused(_ paused: Bool) throws {
         let url = try url("paused")
         if paused { try Data().write(to: url) }

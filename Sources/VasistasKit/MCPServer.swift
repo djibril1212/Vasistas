@@ -60,9 +60,7 @@ public struct MCPServer {
     private static func text(_ value: String) -> [String: Any] { ["type": "text", "text": value] }
 
     private func call(_ name: String, _ arguments: [String: Any]) throws -> [[String: Any]] {
-        guard !store.paused else {
-            throw Failure("The user paused phone access. Stop here; they can allow it again with `vasistas resume`.")
-        }
+        try store.requireActive()
         func number(_ key: String) -> Double? { (arguments[key] as? NSNumber)?.doubleValue }
         func string(_ key: String) throws -> String {
             guard let value = arguments[key] as? String, !value.isEmpty else { throw Failure("Missing “\(key)”.") }
@@ -84,6 +82,7 @@ public struct MCPServer {
                 (x, y) = (Double(word.x), Double(word.y))
             }
             guard let x, let y else { throw Failure("Give either “text” or both “x” and “y”.") }
+            try store.requireActive()
             try phone.tap(x: x, y: y, hold: min(max(number("hold") ?? 0, 0), 5),
                           double: arguments["double"] as? Bool ?? false)
             return sent
@@ -101,6 +100,7 @@ public struct MCPServer {
                 }
             }
             guard points.count == 4 else { throw Failure("Give either “direction” or x1, y1, x2 and y2.") }
+            try store.requireActive()
             try phone.swipe(x1: points[0], y1: points[1], x2: points[2], y2: points[3],
                             hold: min(max(number("hold") ?? 0, 0), 5))
             return sent
@@ -120,6 +120,7 @@ public struct MCPServer {
                 throw Failure(found.isEmpty ? "No app matches “\(wanted)”. Call phone_apps."
                               : "Several apps match: " + found.map { "\($0.name) (\($0.bundle))" }.joined(separator: ", "))
             }
+            try store.requireActive()
             try phone.open(bundle: app.bundle)
             return [Self.text("Opened \(app.name). Call phone_screen to check.")]
         case "phone_apps":
