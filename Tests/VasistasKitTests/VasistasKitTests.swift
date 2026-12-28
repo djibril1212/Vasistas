@@ -22,7 +22,7 @@ private final class FakePhone: PhoneControl {
     var onSwipe: () -> Void = {}
     func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double, duration: Double, linger: Double) throws {
         calls.append("swipe")
-        drags.append([x1, y1, x2, y2, linger])
+        drags.append([x1, y1, x2, y2, duration, linger])
         onSwipe()
     }
     func pinch(x: Double, y: Double, from: Double, to: Double) throws { calls.append("pinch \(x) \(y) \(from < to ? "in" : "out")") }
@@ -320,8 +320,8 @@ final class VasistasKitTests: XCTestCase {
         for name in ["back", "notifications", "app_switcher"] { _ = try call("phone_gesture", ["name": name]) }
         XCTAssertEqual(phone.calls, ["back", "swipe", "swipe"])
         // Notifications come down from the top, the switcher comes up and rests.
-        XCTAssertEqual(phone.drags[0], [80, 2, 80, 600, 0])
-        XCTAssertEqual(phone.drags[1], [200, 799, 200, 440.00000000000006, 0.8])
+        XCTAssertEqual(phone.drags[0], [80, 2, 80, 600, 0, 0])
+        XCTAssertEqual(phone.drags[1], [200, 799, 200, 440.00000000000006, 1, 1])
         phone.calls = []
         _ = try call("phone_pinch", ["zoom": "out"])
         _ = try call("phone_type", ["clear": true])
@@ -334,6 +334,24 @@ final class VasistasKitTests: XCTestCase {
                                      "close com.apple.mobilenotes", "link https://example.com/a?key=1",
                                      "rotate landscape", "press volume_up"])
         XCTAssertTrue(store.activities().contains { $0.title == "Open a link to example.com" })
+    }
+
+    func testSpotlightTapsBottomSearchButtonWhenAvailable() throws {
+        phone.controls = Controls(elements: [
+            Element(kind: "button", label: "Recherche", value: "", x: 200, y: 720, width: 100, height: 30)
+        ], keyboard: false)
+
+        try SystemGesture.spotlight.perform(on: phone, pause: 0)
+
+        XCTAssertEqual(phone.calls, ["home", "tap 200.0 720.0 0.0 false"])
+        XCTAssertTrue(phone.drags.isEmpty)
+    }
+
+    func testSpotlightFallsBackToSwipeWhenSearchButtonIsMissing() throws {
+        try SystemGesture.spotlight.perform(on: phone, pause: 0)
+
+        XCTAssertEqual(phone.calls, ["home", "swipe"])
+        XCTAssertEqual(phone.drags, [[20, 120, 20, 520, 0, 0].map(Double.init)])
     }
 
     func testUnknownChoicesDoNothing() throws {
