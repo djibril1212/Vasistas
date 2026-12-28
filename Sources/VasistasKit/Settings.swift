@@ -14,8 +14,14 @@ public struct Config: Codable, Equatable {
 
 /// Its own type, so that no fallback swallows it.
 public struct Paused: LocalizedError {
+    /// Stopped with the button on the iPhone, which nothing on the Mac can undo.
+    public var onPhone = false
+    public init(onPhone: Bool = false) { self.onPhone = onPhone }
+
     public var errorDescription: String? {
-        "The user paused phone access. Stop here; they can allow it again with `vasistas resume`."
+        onPhone
+            ? "The user stopped access on the iPhone itself. Stop here; only they can allow it again, in the Vasistas app on the phone."
+            : "The user paused phone access. Stop here; they can allow it again with `vasistas resume`."
     }
 }
 
@@ -58,17 +64,24 @@ public struct Store {
     }
     public func save(_ config: Config) throws { try write(config, "config.json") }
 
-    /// The off switch for agents. The window and the command line keep working.
-    public var paused: Bool {
-        get { FileManager.default.fileExists(atPath: folder.appendingPathComponent("paused").path) }
+    /// Whether agents act without asking first. Off unless the user turned it on.
+    public var autonomous: Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent("autonomous").path)
     }
+    public func setAutonomous(_ autonomous: Bool) throws { try flag("autonomous", autonomous) }
+
+    /// The off switch for agents. The app and the command line keep working.
+    public var paused: Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("paused").path) }
     /// Agents call this right before acting: a pause can arrive while an action is being prepared.
     public func requireActive() throws {
         if paused { throw Paused() }
     }
-    public func setPaused(_ paused: Bool) throws {
-        let url = try url("paused")
-        if paused { try Data().write(to: url) }
+    public func setPaused(_ paused: Bool) throws { try flag("paused", paused) }
+
+    /// A switch is a file that is there or not, so that every process sees it at once.
+    private func flag(_ name: String, _ on: Bool) throws {
+        let url = try url(name)
+        if on { try Data().write(to: url) }
         else if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 }

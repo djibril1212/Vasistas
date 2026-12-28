@@ -10,12 +10,20 @@ public struct Element: Codable, Equatable {
     public var width: Int
     public var height: Int
 
+    /// iOS names them like content: thin, long, and only worth a percentage.
+    var isScrollBar: Bool {
+        kind == "item" && value.hasSuffix("%") && min(width, height) <= 40 && max(width, height) >= 100
+    }
+
     func contains(_ px: Int, _ py: Int) -> Bool { abs(px - x) <= width / 2 + 4 && abs(py - y) <= height / 2 + 4 }
 }
 
 public struct Controls: Codable, Equatable {
     public var elements: [Element]
     public var keyboard: Bool
+    public init(elements: [Element], keyboard: Bool) {
+        (self.elements, self.keyboard) = (elements, keyboard)
+    }
 }
 
 /// The screen as an agent reads it: the picture, what iOS names, and the text it doesn't.
@@ -31,10 +39,11 @@ public struct Look {
         keyboard = controls?.keyboard ?? false
         let controls = (controls?.elements ?? []).map {
             var element = $0
-            element.label = Look.clean(element.label)
-            element.value = Look.clean(element.value)
+            // Long enough for a whole message.
+            element.label = Look.clean(element.label, limit: 1000)
+            element.value = Look.clean(element.value, limit: 1000)
             return element
-        }
+        }.filter { !$0.isScrollBar }
         let words = words.map { Word(text: Look.clean($0.text), x: $0.x, y: $0.y) }
         // iOS often reports a control and its wrapper. The smaller one is the precise one.
         var kept: [Element] = []
@@ -45,7 +54,10 @@ public struct Look {
             if !repeated { kept.append(element) }
         }
         elements = kept.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
-        func plain(_ text: String) -> String { ScreenText.fold(text).filter { !$0.isWhitespace } }
+        // Apps write curly apostrophes, the picture is read with straight ones.
+        func plain(_ text: String) -> String {
+            ScreenText.fold(text).replacingOccurrences(of: "’", with: "'").filter { !$0.isWhitespace }
+        }
         self.words = words.filter { word in
             !kept.contains { $0.contains(word.x, word.y) && plain($0.label + $0.value).contains(plain(word.text)) }
         }
@@ -53,21 +65,24 @@ public struct Look {
 
     /// Apps and web pages choose these strings. One must stay on its line, hide nothing and stay short.
     /// The limit counts code points: one visible character can carry any number of them.
-    static func clean(_ text: String) -> String {
+    static func clean(_ text: String, limit: Int = 200) -> String {
         var result = String.UnicodeScalarView()
+        var count = 0
         for scalar in text.unicodeScalars {
-            if result.count == 200 { break }
+            if count == limit { break }
             if CharacterSet.newlines.contains(scalar) || scalar.properties.generalCategory == .control {
                 result.append(" ")
+                count += 1
             } else if !scalar.properties.isDefaultIgnorableCodePoint && scalar.properties.generalCategory != .format {
                 result.append(scalar) // Invisible code points can spell out text only a model reads.
+                count += 1
             }
         }
         return String(result).trimmingCharacters(in: .whitespaces)
     }
 
-    static func quoted(_ text: String) -> String {
-        "\"" + clean(text).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    static func quoted(_ text: String, limit: Int = 200) -> String {
+        "\"" + clean(text, limit: limit).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
     /// Reads a capture. Without element names, the picture's text still works.
@@ -76,7 +91,14 @@ public struct Look {
         do { controls = try phone.elements() }
         catch let paused as Paused { throw paused }
         catch { controls = nil }
-        return Look(screen: screen, controls: controls, words: try ScreenText.words(in: screen))
+        let words: [Word]
+        do { words = try ScreenText.words(in: screen) }
+        catch {
+            // Text recognition fails now and then. The names and the picture are still worth having.
+            guard controls != nil else { throw error }
+            words = []
+        }
+        return Look(screen: screen, controls: controls, words: words)
     }
 
     public var description: String {
@@ -86,8 +108,8 @@ public struct Look {
         if !elements.isEmpty {
             lines.append("Elements as x,y kind name:")
             lines += elements.prefix(200).map {
-                let value = $0.value.isEmpty || $0.value == $0.label ? "" : " = " + Look.quoted($0.value)
-                return "\($0.x),\($0.y) \($0.kind) \(Look.quoted($0.label))\(value)"
+                let value = $0.value.isEmpty || $0.value == $0.label ? "" : " = " + Look.quoted($0.value, limit: 1000)
+                return "\($0.x),\($0.y) \($0.kind) \(Look.quoted($0.label, limit: 1000))\(value)"
             }
         }
         if !words.isEmpty {
@@ -97,16 +119,21 @@ public struct Look {
         return lines.joined(separator: "\n")
     }
 
-    /// Where to tap for a name or a text. Exact matches come first. A name and another text that match
-    /// in different places are a question for the agent, not something to pick silently.
-    public func find(_ query: String) throws -> Word {
+    /// Everywhere the screen says this, by name or in the picture. Exact matches come first.
+    public func locate(_ query: String) -> [Word] {
         let named = elements.flatMap { element in
             [element.label, element.value].filter { !$0.isEmpty }.map { Word(text: $0, x: element.x, y: element.y) }
         }
         for exact in [true, false] {
             let found = ScreenText.matches(query, in: named + words, exact: exact)
-            if !found.isEmpty { return try ScreenText.only(found, for: query) }
+            if !found.isEmpty { return found }
         }
-        return try ScreenText.only([], for: query)
+        return []
+    }
+
+    /// Where to tap. A name and another text that match in different places are a question
+    /// for the agent, not something to pick silently.
+    public func find(_ query: String) throws -> Word {
+        try ScreenText.only(locate(query), for: query)
     }
 }

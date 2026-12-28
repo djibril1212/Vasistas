@@ -5,20 +5,54 @@ public struct Screen {
     /// Size in points. Touch coordinates use this space, origin at the top left.
     public let width: Int
     public let height: Int
+    public init(jpeg: Data, width: Int, height: Int) {
+        (self.jpeg, self.width, self.height) = (jpeg, width, height)
+    }
 }
 
-/// What an agent or the window can do with a phone.
+/// The buttons of the phone that can be pressed from the Mac.
+public enum HardwareButton: String, CaseIterable {
+    case volumeUp = "volume_up", volumeDown = "volume_down", action, camera
+}
+
+/// Which way up the phone is told to be.
+public enum Orientation: String, CaseIterable {
+    case portrait, landscape, landscapeRight = "landscape_right"
+}
+
+/// What an agent or the app can do with a phone.
 public protocol PhoneControl {
     func screen() throws -> Screen
     func elements() throws -> Controls
     func tap(x: Double, y: Double, hold: Double, double: Bool) throws
-    func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double) throws
-    func type(_ text: String) throws
+    /// `duration` is how long the finger takes to travel, 0 for a quick swipe, and `linger`
+    /// how long it rests before lifting.
+    func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double, duration: Double, linger: Double) throws
+    /// Two fingers around a point, `from` and `to` points apart.
+    func pinch(x: Double, y: Double, from: Double, to: Double) throws
+    /// The back button of the screen in front, or a swipe from its left edge.
+    func back() throws
+    /// `delete` erases that many characters first, `clear` everything in the focused field.
+    func type(_ text: String, delete: Int, clear: Bool) throws
     func home() throws
+    func press(_ button: HardwareButton) throws
+    func rotate(_ orientation: Orientation) throws
     func open(bundle: String) throws
+    func close(bundle: String) throws
+    func openLink(_ url: String) throws
+    func siri(_ request: String) throws
     func apps() throws -> [App]
     func readClipboard() throws -> String
     func writeClipboard(_ text: String) throws
+}
+
+extension PhoneControl {
+    public func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double = 0,
+                      duration: Double = 0) throws {
+        try swipe(x1: x1, y1: y1, x2: x2, y2: y2, hold: hold, duration: duration, linger: 0)
+    }
+
+    public func type(_ text: String) throws { try type(text, delete: 0, clear: false) }
 }
 
 /// A real iPhone, driven through the runner.
@@ -43,7 +77,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     /// Builds, signs and launches the runner unless it already answers.
     public func start() throws {
         let lock = Darwin.open(try store.url("start.lock").path, O_CREAT | O_RDWR, 0o600)
-        defer { close(lock) }
+        defer { Darwin.close(lock) }
         flock(lock, LOCK_EX)
         if isRunning { return }
         let config = try store.config()
@@ -56,6 +90,13 @@ public final class Phone: PhoneControl, @unchecked Sendable {
              "VASISTAS_BUNDLE_ID=" + config.bundleIdentifier], environment: Apple.environment)
         try (build.text + build.errors).write(to: try store.url("build.log"), atomically: true, encoding: .utf8)
         guard build.status == 0 else { throw Failure(Self.explain(build.text + build.errors, log: "build.log")) }
+        do {
+            try RunnerApp.brand(derivedData.appendingPathComponent("Build/Products/Debug-iphoneos/VasistasRunner-Runner.app"),
+                                icon: URL(fileURLWithPath: config.runner).appendingPathComponent("Icon.png"))
+        } catch {
+            // Only looks are at stake: the runner works without its icon.
+            log("Couldn't give the runner its icon: \(error.localizedDescription)")
+        }
 
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
@@ -116,6 +157,9 @@ public final class Phone: PhoneControl, @unchecked Sendable {
 
     @discardableResult
     private func send(_ payload: [String: Any]) throws -> ([String: Any], Data) {
+        // Typing takes as long as the text is, and iOS waits for the app a link or Siri brings up.
+        let slow = ["url", "siri", "open"].contains(payload["cmd"] as? String)
+        let patience = (slow ? 150 : 60) + (payload["text"] as? String ?? "").count / 10
         func attempt() throws -> ([String: Any], Data) {
             guard let session = store.read(Session.self, "session.json"), let address = session.address else {
                 throw Link.Unreachable()
@@ -123,16 +167,25 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             try beforeSending()
             var payload = payload
             payload["token"] = session.token
-            return try Link.request(address, payload)
+            return try Link.request(address, payload, timeout: patience)
         }
         let reply: ([String: Any], Data)
         do { reply = try attempt() } catch is Link.Unreachable {
-            // Nothing was sent, so starting the runner and sending once more is safe.
+            // Nothing was sent, so starting the runner is safe.
             try start()
+            // A touch or text was chosen on a screen that may be long gone by now.
+            if ["tap", "swipe", "pinch", "back", "type"].contains(payload["cmd"] as? String) {
+                throw Failure("The connection to the iPhone had to be restarted. Nothing was sent: "
+                              + "look at the screen, then try again.")
+            }
             reply = try attempt()
         }
         guard reply.0["ok"] as? Bool == true else {
             let error = reply.0["error"] as? String ?? "The iPhone refused the command."
+            if error == "stopped-on-phone" { throw Paused(onPhone: true) }
+            if error == "Unknown command." {
+                throw Failure("The runner on the iPhone is older than this Mac. Run `vasistas stop`, then try again.")
+            }
             throw Failure(error.contains("Locked") ? "The iPhone is locked. It has to be unlocked by hand, then try again." : error)
         }
         return reply
@@ -156,13 +209,31 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         try send(["cmd": "tap", "x": x, "y": y, "hold": hold, "count": double ? 2 : 1])
     }
 
-    public func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double = 0) throws {
-        try send(["cmd": "swipe", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "hold": hold])
+    public func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double, duration: Double,
+                      linger: Double) throws {
+        try send(["cmd": "swipe", "x1": x1, "y1": y1, "x2": x2, "y2": y2,
+                  "hold": hold, "duration": duration, "linger": linger])
     }
 
-    public func type(_ text: String) throws { try send(["cmd": "type", "text": text]) }
+    public func pinch(x: Double, y: Double, from: Double, to: Double) throws {
+        try send(["cmd": "pinch", "x": x, "y": y, "from": from, "to": to])
+    }
+
+    public func back() throws { try send(["cmd": "back"]) }
+
+    public func type(_ text: String, delete: Int, clear: Bool) throws {
+        try send(["cmd": "type", "text": text, "delete": delete, "clear": clear])
+    }
+
     public func home() throws { try send(["cmd": "home"]) }
+    public func press(_ button: HardwareButton) throws { try send(["cmd": "press", "button": button.rawValue]) }
+    public func rotate(_ orientation: Orientation) throws {
+        try send(["cmd": "rotate", "orientation": orientation.rawValue])
+    }
     public func open(bundle: String) throws { try send(["cmd": "open", "bundle": bundle]) }
+    public func close(bundle: String) throws { try send(["cmd": "close", "bundle": bundle]) }
+    public func openLink(_ url: String) throws { try send(["cmd": "url", "url": url]) }
+    public func siri(_ request: String) throws { try send(["cmd": "siri", "text": request]) }
     public func apps() throws -> [App] { try Apple.apps(try store.config().device) }
 
     public func readClipboard() throws -> String {
