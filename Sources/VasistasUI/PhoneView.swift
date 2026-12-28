@@ -29,6 +29,7 @@ struct PhoneView: View {
         }
         .onAppear { focused = true }
         .task { await model.watch() }
+        .onDisappear { model.leaveMirror() }
         .navigationTitle("iPhone")
         .navigationSubtitle(state.summary)
         .toolbar { toolbar }
@@ -55,7 +56,7 @@ struct PhoneView: View {
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
                 if state.notice == nil && !model.changingRunner {
-                    if state.connection == .stopped { Button("Start Runner", action: model.toggleRunner) }
+                    if state.connection == .stopped { RunnerButton(model: model) }
                     else { Button("Try Again", action: model.retry) }
                 }
             }
@@ -70,20 +71,22 @@ struct PhoneView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.gesture(.back) } label: { Label("Back", systemImage: "chevron.backward") }
-                .help("Back (⌘[)")
-            Button(action: model.home) { Label("Home", systemImage: "house") }
-                .help("Home Screen (⇧⌘H)")
-            Button { model.gesture(.appSwitcher) } label: { Label("App Switcher", systemImage: "square.on.square") }
-                .help("App Switcher (⌃⌘H)")
-            Button(action: model.rotate) { Label("Rotate", systemImage: "rotate.right") }
-                .help("Turn the iPhone (⌘→)")
-            Menu {
-                Button("Copy Mac Clipboard to iPhone", action: model.sendClipboard)
-                Button("Copy iPhone Clipboard to Mac", action: model.fetchClipboard)
-            } label: { Label("Clipboard", systemImage: "doc.on.clipboard") }
-                .help("Move text between the Mac and the iPhone")
-            Button(action: model.togglePause) {
+            Group {
+                Button { model.gesture(.back) } label: { Label("Back", systemImage: "chevron.backward") }
+                    .help("Back (⌘[)")
+                Button(action: model.home) { Label("Home", systemImage: "house") }
+                    .help("Home Screen (⇧⌘H)")
+                Button { model.gesture(.appSwitcher) } label: { Label("App Switcher", systemImage: "square.on.square") }
+                    .help("App Switcher (⌃⌘H)")
+                Button(action: model.rotate) { Label("Rotate", systemImage: "rotate.right") }
+                    .help("Turn the iPhone (⌘→)")
+                Menu {
+                    Button("Copy Mac Clipboard to iPhone", action: model.sendClipboard)
+                    Button("Copy iPhone Clipboard to Mac", action: model.fetchClipboard)
+                } label: { Label("Clipboard", systemImage: "doc.on.clipboard") }
+                    .help("Move text between the Mac and the iPhone")
+            }.disabled(!model.canControl)
+            Button { [paused = state.paused] in model.setPaused(!paused) } label: {
                 Label(state.paused ? "Allow Agents" : "Pause Agents",
                       systemImage: state.paused ? "play.fill" : "pause.fill")
             }
@@ -94,7 +97,7 @@ struct PhoneView: View {
     }
 
     private func type(_ press: KeyPress) -> KeyPress.Result {
-        guard press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+        guard model.canControl, press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
         switch press.key {
         case .return: model.key("\n")
         case .delete: model.key("\u{8}")

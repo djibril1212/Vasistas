@@ -72,7 +72,7 @@ private struct PhoneCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Save Screenshot…", action: model.saveScreenshot).keyboardShortcut("s")
+            Button("Save Screenshot…", action: model.saveScreenshot).keyboardShortcut("s").disabled(!model.canControl)
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
@@ -83,31 +83,45 @@ private struct PhoneCommands: Commands {
             .disabled(inspector == nil)
         }
         CommandMenu("Phone") {
-            Button("Back") { model.gesture(.back) }.keyboardShortcut("[")
-            Button("Home Screen", action: model.home).keyboardShortcut("h", modifiers: [.command, .shift])
-            Button("App Switcher") { model.gesture(.appSwitcher) }.keyboardShortcut("h", modifiers: [.command, .control])
-            Button("Notifications") { model.gesture(.notifications) }.keyboardShortcut("n", modifiers: [.command, .control])
-            Button("Control Center") { model.gesture(.controlCenter) }.keyboardShortcut("c", modifiers: [.command, .control])
-            Button("Search") { model.gesture(.spotlight) }.keyboardShortcut("k")
-            Divider()
-            Button("Zoom In") { model.zoom(in: true) }.keyboardShortcut("+")
-            Button("Zoom Out") { model.zoom(in: false) }.keyboardShortcut("-")
-            Button("Rotate", action: model.rotate).keyboardShortcut(.rightArrow)
-            Divider()
-            Button("Volume Up") { model.press(.volumeUp) }
-            Button("Volume Down") { model.press(.volumeDown) }
-            Button("Action Button") { model.press(.action) }
-            Divider()
-            Button("Copy Mac Clipboard to iPhone", action: model.sendClipboard)
-                .keyboardShortcut("v", modifiers: [.command, .option])
-            Button("Copy iPhone Clipboard to Mac", action: model.fetchClipboard)
-                .keyboardShortcut("c", modifiers: [.command, .option])
+            Group {
+                Button("Back") { model.gesture(.back) }.keyboardShortcut("[")
+                Button("Home Screen", action: model.home).keyboardShortcut("h", modifiers: [.command, .shift])
+                Button("App Switcher") { model.gesture(.appSwitcher) }.keyboardShortcut("h", modifiers: [.command, .control])
+                Button("Notifications") { model.gesture(.notifications) }.keyboardShortcut("n", modifiers: [.command, .control])
+                Button("Control Center") { model.gesture(.controlCenter) }.keyboardShortcut("c", modifiers: [.command, .control])
+                Button("Search") { model.gesture(.spotlight) }.keyboardShortcut("k")
+                Divider()
+                Button("Zoom In") { model.zoom(in: true) }.keyboardShortcut("+")
+                Button("Zoom Out") { model.zoom(in: false) }.keyboardShortcut("-")
+                Button("Rotate", action: model.rotate).keyboardShortcut(.rightArrow)
+                Divider()
+                Button("Volume Up") { model.press(.volumeUp) }
+                Button("Volume Down") { model.press(.volumeDown) }
+                Button("Action Button") { model.press(.action) }
+                Divider()
+                Button("Copy Mac Clipboard to iPhone", action: model.sendClipboard)
+                    .keyboardShortcut("v", modifiers: [.command, .option])
+                Button("Copy iPhone Clipboard to Mac", action: model.fetchClipboard)
+                    .keyboardShortcut("c", modifiers: [.command, .option])
+            }.disabled(!model.canControl)
         }
         CommandMenu("Agents") {
-            Button(model.state.paused ? "Allow Agents" : "Pause Agents", action: model.togglePause)
+            Button(model.state.paused ? "Allow Agents" : "Pause Agents") { [paused = model.state.paused] in model.setPaused(!paused) }
                 .keyboardShortcut(".")
             Button("Clear Activity", action: model.clearHistory).keyboardShortcut("k", modifiers: [.command, .shift])
         }
+    }
+}
+
+// The action is determined by the displayed label, even if another client
+// changes the runner state between this render and the click.
+struct RunnerButton: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let starting = model.state.connection == .stopped
+        Button(starting ? "Start Runner" : "Stop Runner") { model.setRunner(starting: starting) }
+            .disabled(model.changingRunner)
     }
 }
 
@@ -120,15 +134,14 @@ private struct MenuBarMenu: View {
         Text(model.state.connection == .stopped || model.state.connection == .blocked ? model.state.summary
              : model.state.paused ? "Agents are paused"
              : model.state.working ? "An agent is at work" : "Agents may use your iPhone")
-        Button(model.state.paused ? "Allow Agents" : "Pause Agents", action: model.togglePause)
+        Button(model.state.paused ? "Allow Agents" : "Pause Agents") { [paused = model.state.paused] in model.setPaused(!paused) }
         Divider()
         Button("Open Vasistas") {
             openWindow(id: "main")
             NSApp.activate()
         }
         SettingsLink { Text("Settings…") }
-        Button(model.state.connection == .stopped ? "Start Runner" : "Stop Runner", action: model.toggleRunner)
-            .disabled(model.changingRunner)
+        RunnerButton(model: model)
         Divider()
         Button("Quit Vasistas") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

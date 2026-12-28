@@ -172,8 +172,7 @@ struct SetupView: View {
                     .foregroundStyle(Theme.paper)
                 Button("Check Again") { Task { await refresh() } }.disabled(checking)
                 Spacer()
-                Button(model.state.connection == .stopped ? "Start Runner" : "Stop Runner", action: model.toggleRunner)
-                    .disabled(model.changingRunner)
+                RunnerButton(model: model)
             }
             Text("Unlock the iPhone, turn on Developer Mode in Settings → Privacy & Security, and connect it by cable the first time.")
                 .font(.callout).foregroundStyle(.secondary)

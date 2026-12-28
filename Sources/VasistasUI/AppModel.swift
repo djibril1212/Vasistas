@@ -62,7 +62,11 @@ public final class AppModel: ObservableObject {
     let runner: Phone?
 
     // Touches and keys leave in the order they were made.
-    private let queue = DispatchQueue(label: "vasistas.actions", qos: .userInteractive)
+    private var lastAction: Task<Void, Never>?
+    private var pendingKeys: Task<Void, Never>?
+    private var inputGeneration = 0
+    private var watchID: UUID?
+    var canControl: Bool { state.connection == .live && state.image != nil && !changingRunner }
     private var typed = ""
     private var seen: UUID?
     private var noticeNumber = 0
@@ -81,16 +85,24 @@ public final class AppModel: ObservableObject {
         runner?.log = { [weak self] message in
             DispatchQueue.main.async { self?.state.progress = message }
         }
-        Task { [weak self] in await self?.follow() }
+        Task { [weak self] in
+            while self != nil && !Task.isCancelled {
+                self?.follow()
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
     }
 
     // MARK: Watching
 
     /// Mirrors the screen until the view goes away.
     public func watch() async {
+        let id = UUID()
+        watchID = id
+        defer { if watchID == id { leaveMirror() } }
         let phone = phone
         var shown: Data?
-        while !Task.isCancelled {
+        while !Task.isCancelled && watchID == id {
             if changingRunner || store.runnerStopped {
                 if state.connection != .stopped { disconnect(.stopped) }
                 shown = nil
@@ -98,19 +110,24 @@ public final class AppModel: ObservableObject {
                 continue
             }
             do {
+                let generation = inputGeneration
                 let screen = try await Task.detached { try phone.screen() }.value
-                guard !Task.isCancelled, !changingRunner, !store.runnerStopped else { continue }
+                guard watchID == id, generation == inputGeneration, !Task.isCancelled,
+                      !changingRunner, !store.runnerStopped else { continue }
                 // A still screen costs nothing to leave as it is.
                 if state.image == nil || screen.jpeg != shown {
+                    guard screen.width > 0, screen.height > 0, let image = NSImage(data: screen.jpeg) else {
+                        throw Failure("Couldn’t display the iPhone screen.")
+                    }
                     shown = screen.jpeg
-                    state.image = NSImage(data: screen.jpeg)
+                    state.image = image
                     state.points = CGSize(width: screen.width, height: screen.height)
                 }
                 if state.connection != .live { state.connection = .live }
                 if state.progress != nil { state.progress = nil }
                 try? await Task.sleep(for: .milliseconds(80))
             } catch {
-                guard !Task.isCancelled, !changingRunner else { continue }
+                guard watchID == id, !Task.isCancelled, !changingRunner else { continue }
                 shown = nil
                 if error is RunnerStopped { disconnect(.stopped); continue }
                 if (error as? Paused)?.onPhone == true { disconnect(.blocked) }
@@ -124,7 +141,15 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    func leaveMirror() {
+        watchID = nil
+        if state.connection == .live { disconnect(.connecting) }
+    }
+
     private func disconnect(_ connection: PhoneState.Connection) {
+        inputGeneration += 1
+        pendingKeys?.cancel()
+        pendingKeys = nil
         state.connection = connection
         state.progress = nil
         state.image = nil
@@ -134,35 +159,33 @@ public final class AppModel: ObservableObject {
 
     public func retry() {
         retryNow = true
-        state.connection = .connecting
+        disconnect(.connecting)
     }
 
     /// Follows what agents do, and the switches set from elsewhere.
-    private func follow() async {
-        while !Task.isCancelled {
-            if !changingRunner {
-                if store.runnerStopped && state.connection != .stopped { disconnect(.stopped) }
-                if !store.runnerStopped && state.connection == .stopped { retry() }
+    private func follow() {
+        if !changingRunner {
+            if store.runnerStopped && state.connection != .stopped { disconnect(.stopped) }
+            if !store.runnerStopped && state.connection == .stopped { retry() }
+        }
+        let activities = store.activities()
+        // Ages are shown in seconds: redrawing more often than that shows nothing new.
+        if Date().timeIntervalSince(state.now) >= 1 { state.now = Date() }
+        if state.paused != store.paused { state.paused = store.paused }
+        if state.autonomous != store.autonomous { state.autonomous = store.autonomous }
+        if activities != state.activities {
+            withAnimation(.easeOut(duration: 0.25)) { state.activities = activities }
+            if let last = activities.last, last.id != seen, !last.failed, let x = last.x, let y = last.y {
+                ripple(CGPoint(x: x, y: y), byAgent: true)
             }
-            let activities = store.activities()
-            // Ages are shown in seconds: redrawing more often than that shows nothing new.
-            if Date().timeIntervalSince(state.now) >= 1 { state.now = Date() }
-            if state.paused != store.paused { state.paused = store.paused }
-            if state.autonomous != store.autonomous { state.autonomous = store.autonomous }
-            if activities != state.activities {
-                withAnimation(.easeOut(duration: 0.25)) { state.activities = activities }
-                if let last = activities.last, last.id != seen, !last.failed, let x = last.x, let y = last.y {
-                    ripple(CGPoint(x: x, y: y), byAgent: true)
-                }
-                seen = activities.last?.id
-            }
-            try? await Task.sleep(for: .milliseconds(300))
+            seen = activities.last?.id
         }
     }
 
     // MARK: Touching
 
     public func tap(_ point: CGPoint, hold: TimeInterval) {
+        guard canControl else { return }
         ripple(point, byAgent: false)
         perform { try $0.tap(x: point.x, y: point.y, hold: hold, double: false) }
     }
@@ -186,32 +209,31 @@ public final class AppModel: ObservableObject {
 
     /// Keys pressed while the previous ones are on their way leave together.
     public func key(_ characters: String) {
-        guard state.connection == .live, !changingRunner else { return }
-        let idle = typed.isEmpty
+        guard canControl else { return }
         typed += characters
-        guard idle else { return }
-        Task { @MainActor in
+        guard pendingKeys == nil else { return }
+        pendingKeys = Task {
             try? await Task.sleep(for: .milliseconds(120))
-            let text = typed
-            typed = ""
-            if !text.isEmpty { perform { try $0.type(text) } }
+            if !Task.isCancelled { flushKeys() }
         }
     }
 
+    private func flushKeys() {
+        pendingKeys?.cancel()
+        pendingKeys = nil
+        let text = typed
+        typed = ""
+        guard !text.isEmpty else { return }
+        enqueue({ try $0.type(text) }) { _, _ in }
+    }
+
     public func fetchClipboard() {
-        guard state.connection == .live, !changingRunner else { return }
-        let phone = phone
-        queue.async { [weak self] in
-            let result = Result { try phone.readClipboard() }
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let text):
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
-                    self?.notify("iPhone clipboard copied to the Mac.")
-                case .failure(let error): self?.notify(error.localizedDescription)
-                }
-            }
+        guard canControl else { return }
+        flushKeys()
+        enqueue({ try $0.readClipboard() }) { model, text in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            model.notify("iPhone clipboard copied to the Mac.")
         }
     }
 
@@ -236,13 +258,15 @@ public final class AppModel: ObservableObject {
 
     // MARK: Agents and runner
 
-    public func togglePause() {
-        try? store.setPaused(!store.paused)
+    public func setPaused(_ value: Bool) {
+        do { try store.setPaused(value) }
+        catch { notify("Couldn’t change agent access. " + error.localizedDescription) }
         state.paused = store.paused
     }
 
     public func setAutonomous(_ autonomous: Bool) {
-        try? store.setAutonomous(autonomous)
+        do { try store.setAutonomous(autonomous) }
+        catch { notify("Couldn’t change autonomy. " + error.localizedDescription) }
         state.autonomous = store.autonomous
     }
 
@@ -251,9 +275,8 @@ public final class AppModel: ObservableObject {
         state.activities = []
     }
 
-    func toggleRunner() {
+    func setRunner(starting: Bool) {
         guard let runner, !changingRunner else { return }
-        let starting = store.runnerStopped
         changingRunner = true
         disconnect(.stopped)
         Task {
@@ -271,15 +294,32 @@ public final class AppModel: ObservableObject {
     }
 
     private func perform(then done: String? = nil, _ action: @escaping @Sendable (any PhoneControl) throws -> Void) {
-        guard state.connection == .live, !changingRunner else { return }
+        guard canControl else { return }
+        flushKeys()
+        enqueue(action) { model, _ in
+            if let done { model.notify(done) }
+        }
+    }
+
+    // Wait for earlier input without blocking the main thread. A stopped
+    // session invalidates both queued work and results still in flight.
+    private func enqueue<T: Sendable>(_ action: @escaping @Sendable (any PhoneControl) throws -> T,
+                                      then complete: @escaping (AppModel, T) -> Void) {
+        let previous = lastAction
+        let generation = inputGeneration
         let phone = phone
-        queue.async { [weak self] in
-            let message: String?
-            do {
-                try action(phone)
-                message = done
-            } catch { message = error.localizedDescription }
-            if let message { DispatchQueue.main.async { self?.notify(message) } }
+        lastAction = Task { [weak self] in
+            await previous?.value
+            guard let self, self.canControl, self.inputGeneration == generation else { return }
+            let result = await Task.detached(priority: .userInitiated) { Result { try action(phone) } }.value
+            guard self.canControl, self.inputGeneration == generation else { return }
+            switch result {
+            case .success(let value): complete(self, value)
+            case .failure(let error):
+                if error is RunnerStopped { self.disconnect(.stopped) }
+                else if (error as? Paused)?.onPhone == true { self.disconnect(.blocked) }
+                else { self.notify(error.localizedDescription) }
+            }
         }
     }
 

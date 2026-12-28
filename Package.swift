@@ -11,6 +11,6 @@ let package = Package(
         .executableTarget(name: "vasistas", dependencies: ["VasistasKit", "VasistasUI"]),
         // Draws the icon and the pictures of the README from the real views.
         .executableTarget(name: "vasistas-art", dependencies: ["VasistasKit", "VasistasUI"]),
-        .testTarget(name: "VasistasKitTests", dependencies: ["VasistasKit"])
+        .testTarget(name: "VasistasKitTests", dependencies: ["VasistasKit", "VasistasUI"])
     ]
 )
