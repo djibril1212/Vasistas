@@ -27,20 +27,56 @@ public enum ScreenText {
         }.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
     }
 
-    /// An exact match wins over a partial one. Several equally good matches are an error.
-    public static func find(_ query: String, in words: [Word]) throws -> Word {
-        func matches(_ test: (String) -> Bool) -> [Word] {
-            words.filter { test($0.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)) }
+    static func fold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// Matches at distinct places.
+    static func matches(_ query: String, in words: [Word], exact: Bool) -> [Word] {
+        let wanted = fold(query)
+        var found: [Word] = []
+        for word in words where exact ? fold(word.text) == wanted : fold(word.text).contains(wanted) {
+            if !found.contains(where: { $0.x == word.x && $0.y == word.y }) { found.append(word) }
         }
-        let wanted = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        var found = matches { $0 == wanted }
-        if found.isEmpty { found = matches { $0.contains(wanted) } }
+        return found
+    }
+
+    /// Several equally good matches are an error rather than a guess.
+    static func only(_ found: [Word], for query: String) throws -> Word {
         guard let first = found.first else { throw Failure("“\(query)” isn't visible. Call phone_screen to see the screen.") }
         guard found.count == 1 else {
             let places = found.map { "“\($0.text)” at \($0.x),\($0.y)" }.joined(separator: "; ")
             throw Failure("Several matches: \(places). Tap with x and y instead.")
         }
         return first
+    }
+
+    /// An exact match wins over a partial one.
+    public static func find(_ query: String, in words: [Word]) throws -> Word {
+        let exact = matches(query, in: words, exact: true)
+        return try only(exact.isEmpty ? matches(query, in: words, exact: false) : exact, for: query)
+    }
+
+    /// Whether two captures show the same thing, allowing for a clock digit or a blinking cursor.
+    static func similar(_ first: Data, _ second: Data) -> Bool {
+        if first == second { return true }
+        guard let a = gray(first), let b = gray(second) else { return false }
+        return zip(a, b).filter { abs(Int($0) - Int($1)) > 24 }.count < a.count / 300
+    }
+
+    private static func gray(_ data: Data) -> [UInt8]? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let (width, height) = (100, 217)
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        return drawn ? pixels : nil
     }
 
     /// Shrinks the capture so that one image pixel is one touch point.

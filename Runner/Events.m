@@ -77,3 +77,21 @@ NSString *VasistasTouch(CGPoint start, CGPoint end, double hold, double move) {
         return exception.reason ?: Unavailable;
     }
 }
+
+NSArray *VasistasSnapshots(void) {
+    NSMutableArray *roots = [NSMutableArray array];
+    @try {
+        id client = [XCUIDevice.sharedDevice valueForKey:@"accessibilityInterface"];
+        SEL request = NSSelectorFromString(@"requestSnapshotForElement:attributes:parameters:error:");
+        if (![client respondsToSelector:request]) return roots;
+        for (id application in [client valueForKey:@"activeApplications"]) {
+            NSError *error = nil;
+            id result = ((id (*)(id, SEL, id, id, id, NSError **))objc_msgSend)(client, request, application, nil, nil, &error);
+            id root = [result valueForKey:@"rootElementSnapshot"];
+            if (root) [roots addObject:root];
+        }
+    } @catch (NSException *exception) {
+        return @[];
+    }
+    return roots;
+}

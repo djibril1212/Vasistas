@@ -13,12 +13,15 @@ A *vasistas* is the little window in a door you peek through.
 
 | Tool | What the agent can do |
 | --- | --- |
-| `phone_screen` | Get a screenshot and the words on it, with their positions |
+| `phone_screen` | Get a screenshot, the named buttons, icons and fields, and other text, with positions |
 | `phone_tap` | Tap a word or a position, long press, double tap |
 | `phone_swipe` | Scroll, change page, drag an item |
 | `phone_type` | Type into the focused field |
 | `phone_home`, `phone_open_app`, `phone_apps` | Move between apps |
 | `phone_clipboard_read`, `phone_clipboard_write` | Move text between phone and Mac |
+
+Every action returns the screen that followed, once it stops moving, so the
+agent doesn't have to ask.
 
 `vasistas view` also opens a window with the screen: click to tap, drag to
 swipe, type on your Mac keyboard. It refreshes a few times a second; it is not
@@ -116,10 +119,11 @@ vasistas clipboard [TEXT]
 - Don't use the phone while an agent is working on it: you would be tapping
   against each other.
 - Some screens are blank in screenshots (protected video, some secure fields).
-- Text recognition misses icons and single characters; the agent reads those
-  from the picture.
+- Names come from what each app tells VoiceOver. Where an app says nothing,
+  the agent has the picture and the text read from it, which misses icons and
+  single characters.
 - Portrait is what has been tested.
-- Touch and typing rely on private XCTest interfaces, so a new iOS or Xcode can
+- Touch, typing and element names rely on private XCTest interfaces, so a new iOS or Xcode can
   break them.
 
 ## How it works

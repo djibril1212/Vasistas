@@ -10,7 +10,7 @@ vasistas: let your Mac, and your agents, see and touch your iPhone.
   vasistas mcp                                 Tool server for coding agents
   vasistas pause | resume                      Cut off or allow agents
   vasistas doctor                              Check what is missing
-  vasistas screen [file.jpg]                   Save a screenshot and print its text
+  vasistas screen [file.jpg]                   Save a screenshot and print what is on it
   vasistas tap X Y | tap TEXT                  Touch a position or a visible text
   vasistas swipe X1 Y1 X2 Y2
   vasistas type TEXT | home | open BUNDLE | apps
@@ -52,13 +52,12 @@ enum CLI {
         case "screen":
             let screen = try phone.screen()
             if let path = rest.first { try screen.jpeg.write(to: URL(fileURLWithPath: path)) }
-            for word in try ScreenText.words(in: screen) { print("\(word.x),\(word.y) \(word.text)") }
+            print(try Look.read(screen, from: phone).description)
         case "tap":
             if let point = numbers(2) { try phone.tap(x: point[0], y: point[1], hold: 0, double: false) }
             else {
                 guard !rest.isEmpty else { throw Failure(help) }
-                let words = try ScreenText.words(in: try phone.screen())
-                let word = try ScreenText.find(rest.joined(separator: " "), in: words)
+                let word = try Look.read(try phone.screen(), from: phone).find(rest.joined(separator: " "))
                 try phone.tap(x: Double(word.x), y: Double(word.y), hold: 0, double: false)
             }
         case "swipe":

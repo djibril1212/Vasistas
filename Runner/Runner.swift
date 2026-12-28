@@ -89,6 +89,8 @@ final class VasistasRunner: XCTestCase {
                 return (["error": "Couldn't capture the screen."], Data())
             }
             return (["width": image.size.width, "height": image.size.height], jpeg)
+        case "elements":
+            return elements()
         case "tap":
             let target = point("x", "y")
             if number("count") == 2, let failure = VasistasTouch(target, target, 0, 0) { return report(failure) }
@@ -109,5 +111,41 @@ final class VasistasRunner: XCTestCase {
             return (["error": "Unknown command."], Data())
         }
         return ([:], Data())
+    }
+
+    /// Names and places of what is on screen, as VoiceOver would know them.
+    private func elements() -> ([String: Any], Data) {
+        let roots = VasistasSnapshots().compactMap { $0 as? XCUIElementSnapshot }
+        guard !roots.isEmpty else { return (["error": "iOS didn't describe the screen."], Data()) }
+        let bounds = UIScreen.main.bounds
+        let containers: Set<XCUIElement.ElementType> = [.application, .window, .scrollView, .navigationBar,
+                                                       .toolbar, .tabBar, .table, .collectionView]
+        let kinds: [XCUIElement.ElementType: String] = [
+            .button: "button", .key: "button", .staticText: "text", .textField: "field", .searchField: "field",
+            .textView: "field", .secureTextField: "password", .switch: "switch", .link: "link",
+            .image: "image", .icon: "icon", .cell: "row", .slider: "slider"]
+        var found: [[String: Any]] = []
+        var keyboard = false
+
+        func walk(_ node: XCUIElementSnapshot) {
+            let type = node.elementType
+            let frame = node.frame
+            // The keys of the on-screen keyboard would drown everything else.
+            if type == .keyboard { if bounds.intersects(frame) { keyboard = true }; return }
+            let label = node.label.isEmpty ? node.placeholderValue ?? "" : node.label
+            // What is typed in a password field stays on the phone.
+            let value = type == .secureTextField ? "" : node.value.map { "\($0)" } ?? ""
+            if !containers.contains(type), !label.isEmpty || !value.isEmpty, frame.width > 0, frame.height > 0,
+               bounds.contains(CGPoint(x: frame.midX, y: frame.midY)), found.count < 400 {
+                found.append(["kind": kinds[type] ?? "item", "label": String(label.prefix(200)),
+                              "value": String(value.prefix(200)), "x": Int(frame.midX), "y": Int(frame.midY),
+                              "width": Int(frame.width), "height": Int(frame.height)])
+            }
+            node.children.forEach(walk)
+        }
+        roots.forEach(walk)
+
+        let body = try? JSONSerialization.data(withJSONObject: ["elements": found, "keyboard": keyboard])
+        return ([:], body ?? Data())
     }
 }

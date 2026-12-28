@@ -1,10 +1,21 @@
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import VasistasKit
 
 private final class FakePhone: PhoneControl {
     var calls: [String] = []
     var onLookup: () -> Void = {}
-    func screen() throws -> Screen { onLookup(); return Screen(jpeg: Data(), width: 400, height: 800) }
+    var captures: [Data] = []
+    var captured = 0
+    func screen() throws -> Screen {
+        onLookup()
+        defer { captured += 1 }
+        let jpeg = captures.isEmpty ? Data() : captures[min(captured, captures.count - 1)]
+        return Screen(jpeg: jpeg, width: 400, height: 800)
+    }
+    var controls = Controls(elements: [], keyboard: false)
+    func elements() throws -> Controls { controls }
     func tap(x: Double, y: Double, hold: Double, double: Bool) throws { calls.append("tap \(x) \(y) \(hold) \(double)") }
     func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double) throws { calls.append("swipe") }
     func type(_ text: String) throws { calls.append("type \(text)") }
@@ -29,7 +40,7 @@ final class VasistasKitTests: XCTestCase {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         store = Store(folder: folder)
         phone = FakePhone()
-        server = MCPServer(phone: phone, store: store)
+        server = MCPServer(phone: phone, store: store, beat: 0)
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
@@ -90,6 +101,55 @@ final class VasistasKitTests: XCTestCase {
         let real = Phone(store: store)
         real.beforeSending = { throw Failure("cancelled") }
         XCTAssertThrowsError(try real.home()) { XCTAssertEqual($0.localizedDescription, "cancelled") }
+    }
+
+    private func capture(_ gray: CGFloat) -> Data {
+        let context = CGContext(data: nil, width: 400, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(red: gray, green: gray, blue: gray, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 800))
+        let data = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        return data as Data
+    }
+
+    func testActionReturnsTheScreenOnceItStopsMoving() throws {
+        phone.captures = [capture(0), capture(0.5), capture(1)]
+        phone.controls = Controls(elements: [element("button", "Send", 100, 200)], keyboard: true)
+        let reply = try call("phone_home")
+        XCTAssertFalse(reply.failed)
+        XCTAssertEqual(phone.captured, 4)
+        XCTAssertTrue(reply.text.contains("100,200 button Send"))
+        XCTAssertTrue(reply.text.contains("keyboard is open"))
+    }
+
+    func testAnUnreadableScreenDoesNotTurnADoneActionIntoAFailure() throws {
+        let reply = try call("phone_home")
+        XCTAssertFalse(reply.failed)
+        XCTAssertTrue(reply.text.contains("Couldn't read the screen"))
+        XCTAssertEqual(phone.calls, ["home"])
+    }
+
+    private func element(_ kind: String, _ label: String, _ x: Int, _ y: Int, width: Int = 80,
+                         height: Int = 40, value: String = "") -> Element {
+        Element(kind: kind, label: label, value: value, x: x, y: y, width: width, height: height)
+    }
+
+    func testElementsAreNamedOnceAndFoundBeforePictureText() throws {
+        let controls = Controls(elements: [
+            element("item", "Field", 200, 300, width: 370, height: 90), element("text", "Field", 340, 300),
+            element("button", "7", 60, 480), element("icon", "Facebook", 60, 100)], keyboard: false)
+        let words = [Word(text: "7", x: 62, y: 482), Word(text: "OK", x: 300, y: 700)]
+        let look = Look(screen: Screen(jpeg: Data(), width: 400, height: 800), controls: controls, words: words)
+        XCTAssertEqual(look.elements.map(\.label), ["Facebook", "Field", "7"])
+        XCTAssertEqual(look.words.map(\.text), ["OK"])
+        XCTAssertEqual(try look.find("field").x, 340)
+        XCTAssertEqual(try look.find("7").y, 480)
+        // An exact word in the picture beats a name that merely contains it.
+        XCTAssertEqual(try look.find("ok").x, 300)
+        XCTAssertThrowsError(try look.find("Absent"))
     }
 
     func testFindingTextPrefersExactAndRefusesGuesses() throws {

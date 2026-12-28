@@ -10,6 +10,7 @@ public struct Screen {
 /// What an agent or the window can do with a phone.
 public protocol PhoneControl {
     func screen() throws -> Screen
+    func elements() throws -> Controls
     func tap(x: Double, y: Double, hold: Double, double: Bool) throws
     func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double) throws
     func type(_ text: String) throws
@@ -145,6 +146,10 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             throw Failure("Couldn't capture the screen.")
         }
         return Screen(jpeg: jpeg, width: Int(width), height: Int(height))
+    }
+
+    public func elements() throws -> Controls {
+        try JSONDecoder().decode(Controls.self, from: try send(["cmd": "elements"]).1)
     }
 
     public func tap(x: Double, y: Double, hold: Double = 0, double: Bool = false) throws {
