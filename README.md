@@ -85,8 +85,8 @@ keeps the names that were tapped, never what was typed or copied.
   As with pause, an agent that can run shell commands could flip the switch.
 - **Pause is not a security boundary.** It refuses the tools above, but an
   agent that can run shell commands could undo it. **Stop access** on the
-  iPhone is out of reach of those tools. Against an agent with a shell, only
-  locking or unplugging the phone is sure.
+  iPhone blocks Vasistas tools. It cannot stop an agent with shell access
+  from using other developer tools directly.
 
 ## Requirements
 
@@ -205,6 +205,18 @@ none. State and logs are in `~/.vasistas`.
 ```sh
 swift test
 swift run vasistas-art readme docs/assets   # redraw the pictures above
+```
+
+To include the launcher integration test, prepare a disposable simulator
+build. This test replaces the generated host executable and verifies its
+signature and linked frameworks. It does not boot a simulator.
+
+```sh
+derived=$(mktemp -d)
+xcodebuild build-for-testing -project Runner/VasistasRunner.xcodeproj \
+  -scheme VasistasRunner -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$derived"
+VASISTAS_TEST_HOST="$derived/Build/Products/Debug-iphonesimulator/VasistasRunner-Runner.app" swift test
 ```
 
 | Folder | What is in it |
