@@ -14,8 +14,10 @@ final class Panel: NSObject {
         set { UserDefaults.standard.set(newValue, forKey: "stopped") }
     }
 
-    override init() {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    private let online: Bool
+
+    init(online: Bool = true, scene: UIWindowScene? = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first) {
+        self.online = online
         window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: UIScreen.main.bounds)
         super.init()
         let controller = UIViewController()
@@ -73,6 +75,11 @@ final class Panel: NSObject {
         detail.text = stopped
             ? "Nothing on this iPhone can be seen or touched until you allow it here."
             : "Agents on your Mac can look at the screen and touch it. You can stop them here at any time."
+        if !online && !stopped {
+            first.text = "Vasistas is"
+            second.text = "offline."
+            detail.text = "Start a session on your Mac to connect. Opening this app never starts remote access."
+        }
         var configuration = UIButton.Configuration.filled()
         configuration.title = stopped ? "Allow again" : "Stop access"
         configuration.baseBackgroundColor = stopped ? UIColor(white: 0.14, alpha: 1) : .white

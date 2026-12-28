@@ -1,16 +1,16 @@
 import CryptoKit
 import Foundation
 
-/// Xcode makes the app that hosts UI tests with no icon and no launch screen, so it sits blank on the
-/// Home Screen and iOS shrinks it to a small old phone's size. This gives it both, then signs it again.
+/// Prepare Xcode's generated test host for both Home Screen and test launches.
+/// Keep its bundle ID, test plug-in and original signing entitlements.
 public enum RunnerApp {
-    public static func brand(_ app: URL, icon: URL, simulator: Bool = false) throws {
+    public static func prepare(_ app: URL, sources: URL, simulator: Bool = false) throws {
         let files = FileManager.default
-        let work = files.temporaryDirectory.appendingPathComponent("vasistas-icon-" + UUID().uuidString)
+        let work = files.temporaryDirectory.appendingPathComponent("vasistas-host-" + UUID().uuidString)
         defer { try? files.removeItem(at: work) }
         let set = work.appendingPathComponent("Assets.xcassets/AppIcon.appiconset")
         try files.createDirectory(at: set, withIntermediateDirectories: true)
-        try files.copyItem(at: icon, to: set.appendingPathComponent("Icon.png"))
+        try files.copyItem(at: sources.appendingPathComponent("Icon.png"), to: set.appendingPathComponent("Icon.png"))
         try Data(#"{"images":[{"filename":"Icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}"#.utf8)
             .write(to: set.appendingPathComponent("Contents.json"))
 
@@ -32,6 +32,26 @@ public enum RunnerApp {
             let infoFile = app.appendingPathComponent("Info.plist")
             var info = try plist(infoFile)
             info.merge(try plist(partial)) { $1 }
+            guard let executable = info["CFBundleExecutable"] as? String,
+                  executable == "VasistasRunner-Runner" else {
+                throw Failure("Unexpected Xcode test host executable.")
+            }
+            // XCTest is only available during a test. Link UIKit alone at launch
+            // and let Launcher load XCTest after Xcode supplies the session.
+            let sdk = simulator ? "iphonesimulator" : "iphoneos"
+            let target = "arm64-apple-ios17.0" + (simulator ? "-simulator" : "")
+            let paths = ["@executable_path/Frameworks", "/System/Developer/Library/Frameworks",
+                         "/System/Developer/usr/lib", "/Developer/Library/Frameworks", "/Developer/usr/lib"]
+            let binary = work.appendingPathComponent(executable)
+            try run("/usr/bin/xcrun", ["--sdk", sdk, "swiftc", "-target", target, "-parse-as-library",
+                                       "-module-name", "VasistasHost", "-O",
+                                       sources.appendingPathComponent("Launcher.swift").path,
+                                       sources.appendingPathComponent("Panel.swift").path,
+                                       "-o", binary.path] + paths.flatMap { ["-Xlinker", "-rpath", "-Xlinker", $0] })
+            let destination = app.appendingPathComponent(executable)
+            try files.removeItem(at: destination)
+            try files.copyItem(at: binary, to: destination)
+            info["UIApplicationSceneManifest"] = ["UIApplicationSupportsMultipleScenes": false]
             info["CFBundleDisplayName"] = "Vasistas"
             info["UILaunchScreen"] = [String: Any]()
             try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0).write(to: infoFile)
@@ -39,6 +59,7 @@ public enum RunnerApp {
             var sign = ["--force", "--sign", identity, "--generate-entitlement-der"]
             if files.fileExists(atPath: entitlements.path) { sign += ["--entitlements", entitlements.path] }
             try run("/usr/bin/codesign", sign + [app.path])
+            try run("/usr/bin/codesign", ["--verify", "--strict", app.path])
         } catch {
             // A half-changed app wouldn't install: put the original back.
             try? files.removeItem(at: app)

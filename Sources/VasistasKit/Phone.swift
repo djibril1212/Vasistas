@@ -90,13 +90,8 @@ public final class Phone: PhoneControl, @unchecked Sendable {
              "VASISTAS_BUNDLE_ID=" + config.bundleIdentifier], environment: Apple.environment)
         try (build.text + build.errors).write(to: try store.url("build.log"), atomically: true, encoding: .utf8)
         guard build.status == 0 else { throw Failure(Self.explain(build.text + build.errors, log: "build.log")) }
-        do {
-            try RunnerApp.brand(derivedData.appendingPathComponent("Build/Products/Debug-iphoneos/VasistasRunner-Runner.app"),
-                                icon: URL(fileURLWithPath: config.runner).appendingPathComponent("Icon.png"))
-        } catch {
-            // Only looks are at stake: the runner works without its icon.
-            log("Couldn't give the runner its icon: \(error.localizedDescription)")
-        }
+        let host = derivedData.appendingPathComponent("Build/Products/Debug-iphoneos/VasistasRunner-Runner.app")
+        try RunnerApp.prepare(host, sources: URL(fileURLWithPath: config.runner))
 
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
@@ -123,6 +118,10 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         let deadline = Date().addingTimeInterval(180)
         while Date() < deadline {
             let text = (try? String(contentsOf: runnerLog, encoding: .utf8)) ?? ""
+            if text.contains("VASISTAS_XCTEST_UNAVAILABLE") {
+                if process.isRunning { process.terminate() }
+                throw Failure("XCTest could not load. Check Xcode and iOS compatibility, then run vasistas start on the Mac.")
+            }
             if text.contains("VASISTAS_READY") {
                 session.address = try Apple.tunnelAddress(config.device)
                 try store.write(session, "session.json")

@@ -55,9 +55,10 @@ agent doesn't have to ask.
 The screen refreshes a few times a second; it is not a video stream, and there
 is no sound.
 
-On the iPhone, the runner shows up as **Vasistas**. While it is up, opening it
-gives a **Stop access** button: the runner then refuses every command until you
-allow it again on the phone.
+Open **Vasistas** on your iPhone to check whether a session is active.
+When offline, opening the icon leaves the phone disconnected. Start a session
+from the Mac. **Stop access** blocks screen reading and control even across
+session restarts, until you tap **Allow again** on the phone.
 
 The history holds the last 100 actions in `~/.vasistas`, on your Mac only. It
 keeps the names that were tapped, never what was typed or copied.
