@@ -109,6 +109,34 @@ final class VasistasKitTests: XCTestCase {
         XCTAssertEqual(phone.calls, [])
     }
 
+    func testInvalidCoordinatesNeverReachThePhone() throws {
+        let invalid: [Any] = [true, false, "42", NSNull(), -1, 100_000, Double.greatestFiniteMagnitude,
+                              Double.infinity, Double.nan]
+        for value in invalid {
+            XCTAssertTrue(try call("phone_tap", ["x": value, "y": 2]).failed)
+            XCTAssertTrue(try call("phone_swipe", ["x1": 1, "y1": 2, "x2": 3, "y2": value]).failed)
+            XCTAssertTrue(try call("phone_pinch", ["zoom": "in", "x": value]).failed)
+        }
+        XCTAssertTrue(phone.calls.isEmpty)
+        XCTAssertEqual(phone.captured, 0)
+        XCTAssertTrue(store.activities().allSatisfy { $0.failed && $0.x == nil && $0.y == nil })
+    }
+
+    func testJSONNumbersAndBooleansAreDistinct() throws {
+        let data = Data(#"{"x":0,"y":1,"hold":0.25,"double":true}"#.utf8)
+        let tap = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertFalse(try call("phone_tap", tap).failed)
+        XCTAssertTrue(try call("phone_tap", ["x": 4, "y": 3, "hold": true]).failed)
+        XCTAssertTrue(try call("phone_type", ["text": "a", "submit": 1]).failed)
+        XCTAssertTrue(try call("phone_type", ["clear": 1]).failed)
+        for count in [true, -1, 0.9, 2001, Double.nan] as [Any] {
+            XCTAssertTrue(try call("phone_type", ["text": "a", "delete": count]).failed)
+        }
+        XCTAssertTrue(try call("phone_read_list", ["swipes": Double.nan]).failed)
+        XCTAssertTrue(try call("phone_wait_for", ["text": "Test", "seconds": Double.infinity]).failed)
+        XCTAssertEqual(phone.calls, ["tap 0.0 1.0 0.25 true"])
+    }
+
     func testPauseCutsOffAgents() throws {
         try store.setPaused(true)
         let reply = try call("phone_home")

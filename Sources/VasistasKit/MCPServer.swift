@@ -68,7 +68,30 @@ public struct MCPServer {
     private func call(_ name: String, _ arguments: [String: Any],
                       sent: ((x: Double, y: Double)?) -> Void) throws -> [[String: Any]] {
         try store.requireActive()
-        func number(_ key: String) -> Double? { (arguments[key] as? NSNumber)?.doubleValue }
+        // Foundation bridges JSON booleans to NSNumber and numeric 0/1 to Bool.
+        // Only a missing argument may fall back to a tool's default.
+        func number(_ key: String) throws -> Double? {
+            guard let raw = arguments[key] else { return nil }
+            guard let value = raw as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+                  value.doubleValue.isFinite, value.doubleValue >= 0 else {
+                throw Failure("“\(key)” must be a finite, nonnegative number.")
+            }
+            return value.doubleValue
+        }
+        func coordinate(_ key: String) throws -> Double? {
+            guard let value = try number(key) else { return nil }
+            // Far above an iPhone's point dimensions. Avoid an extra screen request
+            // here, which could restart the session before a stale touch is sent.
+            guard value < 16_384 else { throw Failure("“\(key)” is outside the phone screen.") }
+            return value
+        }
+        func flag(_ key: String, default fallback: Bool = false) throws -> Bool {
+            guard let raw = arguments[key] else { return fallback }
+            guard let value = raw as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID() else {
+                throw Failure("“\(key)” must be true or false.")
+            }
+            return value.boolValue
+        }
         func string(_ key: String) throws -> String {
             guard let value = arguments[key] as? String, !value.isEmpty else { throw Failure("Missing “\(key)”.") }
             return value
@@ -100,10 +123,13 @@ public struct MCPServer {
         }
         switch name {
         case "phone_screen":
+            let image = try flag("image", default: true)
             let content = try picture(try Look.read(try phone.screen(), from: phone))
-            return arguments["image"] as? Bool == false ? Array(content.dropFirst()) : content
+            return image ? content : Array(content.dropFirst())
         case "phone_tap":
-            var x = number("x"), y = number("y")
+            var x = try coordinate("x"), y = try coordinate("y")
+            let hold = min(try number("hold") ?? 0, 5)
+            let twice = try flag("double")
             if let query = arguments["text"] as? String, !query.isEmpty {
                 let look = try Look.read(try phone.screen(), from: phone)
                 try store.requireActive()
@@ -112,12 +138,12 @@ public struct MCPServer {
             }
             guard let x, let y else { throw Failure("Give either “text” or both “x” and “y”.") }
             try store.requireActive()
-            try phone.tap(x: x, y: y, hold: min(max(number("hold") ?? 0, 0), 5),
-                          double: arguments["double"] as? Bool ?? false)
+            try phone.tap(x: x, y: y, hold: hold, double: twice)
             sent((x, y))
             return result("Tapped \(Int(x)),\(Int(y)).")
         case "phone_swipe":
-            var points = [number("x1"), number("y1"), number("x2"), number("y2")].compactMap { $0 }
+            var points = try ["x1", "y1", "x2", "y2"].compactMap(coordinate)
+            let hold = min(try number("hold") ?? 0, 5)
             if let direction = arguments["direction"] as? String {
                 let screen = try phone.screen()
                 let (w, h) = (Double(screen.width), Double(screen.height))
@@ -131,8 +157,7 @@ public struct MCPServer {
             }
             guard points.count == 4 else { throw Failure("Give either “direction” or x1, y1, x2 and y2.") }
             try store.requireActive()
-            try phone.swipe(x1: points[0], y1: points[1], x2: points[2], y2: points[3],
-                            hold: min(max(number("hold") ?? 0, 0), 5))
+            try phone.swipe(x1: points[0], y1: points[1], x2: points[2], y2: points[3], hold: hold)
             sent((points[0], points[1]))
             return result("Swiped.")
         case "phone_gesture":
@@ -143,19 +168,19 @@ public struct MCPServer {
         case "phone_pinch":
             let zoom = try string("zoom")
             guard zoom == "in" || zoom == "out" else { throw Failure("“zoom” is in or out.") }
-            try phone.zoom(in: zoom == "in", x: number("x"), y: number("y"))
+            try phone.zoom(in: zoom == "in", x: coordinate("x"), y: coordinate("y"))
             sent(nil)
             return result("Pinched to zoom \(zoom).")
         case "phone_scroll_to":
             let text = try string("text")
-            let limit = Int(min(max(number("swipes") ?? 8, 1), 20))
+            let limit = Int(min(max(try number("swipes") ?? 8, 1), 20))
             let sighting = try navigator.scroll(to: text, toward: try heading(), limit: limit)
             let count = "\(sighting.swipes) swipe\(sighting.swipes == 1 ? "" : "s")"
             return try report(sighting.matches.isEmpty
                               ? "\(Look.quoted(text)) didn't show up after \(count)."
                               : "Found \(Look.quoted(text)) after \(count).", sighting)
         case "phone_read_list":
-            let limit = Int(min(max(number("swipes") ?? 10, 0), 40))
+            let limit = Int(min(try number("swipes") ?? 10, 40))
             let reading = try navigator.collect(toward: try heading(), limit: limit)
             // A pause can arrive during a long read.
             try store.requireActive()
@@ -166,17 +191,19 @@ public struct MCPServer {
                     Self.text("\n" + reading.rows.map { Look.quoted($0, limit: 2000) }.joined(separator: "\n"))]
         case "phone_wait_for":
             let text = try string("text")
-            let gone = arguments["gone"] as? Bool ?? false
-            let seconds = min(max(number("seconds") ?? 10, 0), 30)
+            let gone = try flag("gone")
+            let seconds = min(try number("seconds") ?? 10, 30)
             let outcome = try navigator.wait(for: text, gone: gone, timeout: seconds)
             let state = gone ? (outcome.met ? "is gone" : "is still there") : (outcome.met ? "is there" : "didn't appear")
             return try report("\(Look.quoted(text)) \(state)\(outcome.met ? "" : " after \(Int(seconds)) seconds").",
                               outcome.sighting)
         case "phone_type":
             var text = arguments["text"] as? String ?? ""
-            if arguments["submit"] as? Bool == true { text += "\n" }
-            let delete = Int(min(max(number("delete") ?? 0, 0), 2000))
-            let clear = arguments["clear"] as? Bool ?? false
+            if try flag("submit") { text += "\n" }
+            guard let delete = Int(exactly: try number("delete") ?? 0), delete <= 2000 else {
+                throw Failure("“delete” must be a whole number between 0 and 2000.")
+            }
+            let clear = try flag("clear")
             guard !text.isEmpty || delete > 0 || clear else { throw Failure("Give “text”, “delete” or “clear”.") }
             try store.requireActive()
             try phone.type(text, delete: delete, clear: clear)
