@@ -45,6 +45,7 @@ final class VasistasRunner: XCTestCase {
             }
         }
         listener.start(queue: .global())
+        let panel = Panel()
         print("VASISTAS_READY")
 
         while !finished && Date().timeIntervalSince(lastCommand) < idle {
@@ -53,9 +54,17 @@ final class VasistasRunner: XCTestCase {
         // Give the last reply time to leave.
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
         listener.cancel()
+        withExtendedLifetime(panel) {}
     }
 
     private static func isDeveloperTunnel(_ connection: NWConnection) -> Bool {
+        #if targetEnvironment(simulator)
+        // A simulator shares the Mac's network, and there is no tunnel: the Mac itself only.
+        if case let .hostPort(host, _) = connection.endpoint {
+            if case let .ipv4(address) = host, address.rawValue.first == 127 { return true }
+            if case let .ipv6(address) = host, address == .loopback { return true }
+        }
+        #endif
         guard case let .hostPort(host, _) = connection.endpoint, case let .ipv6(address) = host,
               address.rawValue.first == 0xfd,
               // Tailscale also uses a private range on a tunnel interface.
@@ -75,84 +84,135 @@ final class VasistasRunner: XCTestCase {
         }
     }
 
+    /// Turns a point of what is on screen into one of the upright phone, which is where iOS
+    /// expects touches even when the app in front lies on its side.
+    private func upright() -> (CGPoint) -> CGPoint {
+        let size = XCUIScreen.main.screenshot().image.size
+        guard size.width > size.height else { return { $0 } }
+        if XCUIDevice.shared.orientation == .landscapeRight {
+            return { CGPoint(x: $0.y, y: size.width - $0.x) }
+        }
+        return { CGPoint(x: size.height - $0.y, y: $0.x) }
+    }
+
+    private var snapshots: [XCUIElementSnapshot] {
+        VasistasSnapshots().compactMap { $0 as? XCUIElementSnapshot }
+    }
+
     private func run(_ request: [String: Any]) -> ([String: Any], Data) {
         func number(_ key: String) -> Double { (request[key] as? NSNumber)?.doubleValue ?? 0 }
+        func text(_ key: String) -> String { request[key] as? String ?? "" }
         func point(_ x: String, _ y: String) -> CGPoint { CGPoint(x: number(x), y: number(y)) }
         func report(_ failure: String?) -> ([String: Any], Data) { (failure.map { ["error": $0] } ?? [:], Data()) }
+        let command = text("cmd")
+        // Stopped from the phone: nothing is seen or touched until it is allowed there.
+        if Panel.stopped && command != "ping" { return (["error": "stopped-on-phone"], Data()) }
 
-        switch request["cmd"] as? String {
+        switch command {
         case "ping":
             return ([:], Data())
         case "screen":
-            let image = XCUIScreen.main.screenshot().image
+            var image = XCUIScreen.main.screenshot().image
+            // Turned on its side, the capture is only flagged as such. Draw it upright, so that
+            // whoever reads the file sees what the coordinates describe.
+            if image.imageOrientation != .up {
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = image.scale
+                image = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in image.draw(at: .zero) }
+            }
             guard let jpeg = image.jpegData(compressionQuality: 0.8) else {
-                return (["error": "Couldn't capture the screen."], Data())
+                return report("Couldn't capture the screen.")
             }
             return (["width": image.size.width, "height": image.size.height], jpeg)
         case "elements":
-            return elements()
+            let roots = snapshots
+            guard !roots.isEmpty else { return report("iOS didn't describe the screen.") }
+            let body = try? JSONSerialization.data(withJSONObject: Elements.describe(roots))
+            return ([:], body ?? Data())
         case "tap":
-            let target = point("x", "y")
-            if number("count") == 2, let failure = VasistasTouch(target, target, 0, 0) { return report(failure) }
-            return report(VasistasTouch(target, target, number("hold"), 0))
+            let target = upright()(point("x", "y"))
+            if number("count") == 2, let failure = VasistasTouch(target, target, 0, 0, 0) { return report(failure) }
+            return report(VasistasTouch(target, target, number("hold"), 0, 0))
         case "swipe":
+            let turned = upright()
             let move = number("duration") > 0 ? number("duration") : 0.2
-            return report(VasistasTouch(point("x1", "y1"), point("x2", "y2"), number("hold"), move))
+            return report(VasistasTouch(turned(point("x1", "y1")), turned(point("x2", "y2")), number("hold"), move,
+                                        number("linger")))
+        case "back":
+            let target = upright()
+            if let button = Elements.backButton(snapshots) {
+                return report(VasistasTouch(target(button), target(button), 0, 0, 0))
+            }
+            // No named button: swipe from the left edge, as a thumb would.
+            let size = XCUIScreen.main.screenshot().image.size
+            return report(VasistasTouch(target(CGPoint(x: 1, y: size.height / 2)),
+                                        target(CGPoint(x: size.width * 0.85, y: size.height / 2)), 0, 0.3, 0))
+        case "pinch":
+            return report(VasistasPinch(upright()(point("x", "y")), number("from"), number("to"), 0.4))
         case "type":
-            return report(VasistasType(request["text"] as? String ?? ""))
+            var typed = text("text")
+            var deletions = Int(number("delete"))
+            if request["clear"] as? Bool == true {
+                let length = VasistasFocusedLength(VasistasSnapshots())
+                guard length >= 0 else { return report("No field has the keyboard. Tap the field first.") }
+                deletions += length
+            }
+            typed = String(repeating: "\u{8}", count: min(max(deletions, 0), 2000)) + typed
+            return report(typed.isEmpty ? nil : VasistasType(typed))
         case "home":
             XCUIDevice.shared.press(.home)
+        case "press":
+            return report(press(text("button")))
+        case "rotate":
+            let turns: [String: UIDeviceOrientation] =
+                ["portrait": .portrait, "landscape": .landscapeLeft, "landscape_right": .landscapeRight]
+            guard let turn = turns[text("orientation")] else { return report("Unknown orientation.") }
+            XCUIDevice.shared.orientation = turn
         case "open":
-            guard let bundle = request["bundle"] as? String, !bundle.isEmpty else {
-                return (["error": "Missing bundle identifier."], Data())
+            guard !text("bundle").isEmpty else { return report("Missing bundle identifier.") }
+            XCUIApplication(bundleIdentifier: text("bundle")).activate()
+        case "close":
+            guard !text("bundle").isEmpty else { return report("Missing bundle identifier.") }
+            XCUIApplication(bundleIdentifier: text("bundle")).terminate()
+        case "url":
+            guard let url = URL(string: text("url")), url.scheme != nil else { return report("That isn't a link.") }
+            guard #available(iOS 16.4, *) else { return report("Opening links needs iOS 16.4.") }
+            XCUIDevice.shared.system.open(url)
+            // iOS gives up waiting for a slow app, though the link may well have been opened.
+            if problem?.contains("Timed out") == true {
+                problem = "The link was sent, but the app is slow to open. Look at the screen before retrying."
             }
-            XCUIApplication(bundleIdentifier: bundle).activate()
+        case "siri":
+            guard !text("text").isEmpty else { return report("Say something.") }
+            XCUIDevice.shared.siriService.activate(voiceRecognitionText: text("text"))
         default:
-            return (["error": "Unknown command."], Data())
+            return report("Unknown command.")
         }
         return ([:], Data())
     }
 
-    /// Names and places of what is on screen, as VoiceOver would know them.
-    private func elements() -> ([String: Any], Data) {
-        let roots = VasistasSnapshots().compactMap { $0 as? XCUIElementSnapshot }
-        guard !roots.isEmpty else { return (["error": "iOS didn't describe the screen."], Data()) }
-        let bounds = UIScreen.main.bounds
-        let containers: Set<XCUIElement.ElementType> = [.application, .window, .scrollView, .navigationBar,
-                                                       .toolbar, .tabBar, .table, .collectionView]
-        let kinds: [XCUIElement.ElementType: String] = [
-            .button: "button", .key: "button", .staticText: "text", .textField: "field", .searchField: "field",
-            .textView: "field", .secureTextField: "password", .switch: "switch", .link: "link",
-            .image: "image", .icon: "icon", .cell: "row", .slider: "slider"]
-        var found: [[String: Any]] = []
-        var keyboard = false
-
-        func walk(_ node: XCUIElementSnapshot, _ origin: CGPoint) {
-            let type = node.elementType
-            let frame = node.frame.offsetBy(dx: origin.x, dy: origin.y)
-            // The keys of the on-screen keyboard would drown everything else.
-            if type == .keyboard { if bounds.intersects(frame) { keyboard = true }; return }
-            let label = node.label.isEmpty ? node.placeholderValue ?? "" : node.label
-            // What is typed in a password field stays on the phone.
-            let value = type == .secureTextField ? "" : node.value.map { "\($0)" } ?? ""
-            if !containers.contains(type), !label.isEmpty || !value.isEmpty, frame.width > 0, frame.height > 0,
-               bounds.contains(CGPoint(x: frame.midX, y: frame.midY)), found.count < 400 {
-                // Counted in code points: a single character can be arbitrarily long.
-                func short(_ text: String) -> String { String(String.UnicodeScalarView(text.unicodeScalars.prefix(400))) }
-                found.append(["kind": kinds[type] ?? "item", "label": short(label), "value": short(value), "x": Int(frame.midX), "y": Int(frame.midY),
-                              "width": Int(frame.width), "height": Int(frame.height)])
-            }
-            for child in node.children {
-                // What another process draws, a widget for one, counts from its own corner.
-                let inner = child.frame
-                let restarts = inner.origin == .zero && frame.origin != .zero &&
-                    abs(inner.width - frame.width) < 1 && abs(inner.height - frame.height) < 1
-                walk(child, restarts ? frame.origin : origin)
-            }
+    private func press(_ name: String) -> String? {
+        if name == "home" {
+            XCUIDevice.shared.press(.home)
+            return nil
         }
-        roots.forEach { walk($0, .zero) }
-
-        let body = try? JSONSerialization.data(withJSONObject: ["elements": found, "keyboard": keyboard])
-        return ([:], body ?? Data())
+        #if targetEnvironment(simulator)
+        return "A simulator has no hardware buttons."
+        #else
+        var button: XCUIDevice.Button?
+        switch name {
+        case "volume_up": button = .volumeUp
+        case "volume_down": button = .volumeDown
+        case "action": button = .action
+        default: break
+        }
+        if name == "camera", #available(iOS 18.0, *) { button = .camera }
+        guard let button else { return "Unknown button." }
+        if #available(iOS 16.0, *), !XCUIDevice.shared.hasHardwareButton(button) {
+            return "This iPhone has no such button."
+        }
+        XCUIDevice.shared.press(button)
+        return nil
+        #endif
     }
 }
