@@ -7,7 +7,10 @@ let package = Package(
     products: [.executable(name: "vasistas", targets: ["vasistas"])],
     targets: [
         .target(name: "VasistasKit"),
-        .executableTarget(name: "vasistas", dependencies: ["VasistasKit"]),
+        .target(name: "VasistasUI", dependencies: ["VasistasKit"]),
+        .executableTarget(name: "vasistas", dependencies: ["VasistasKit", "VasistasUI"]),
+        // Draws the icon and the pictures of the README from the real views.
+        .executableTarget(name: "vasistas-art", dependencies: ["VasistasKit", "VasistasUI"]),
         .testTarget(name: "VasistasKitTests", dependencies: ["VasistasKit"])
     ]
 )

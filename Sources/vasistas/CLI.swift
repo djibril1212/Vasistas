@@ -1,26 +1,64 @@
 import Foundation
 import VasistasKit
+import VasistasUI
 
-let help = """
-vasistas: let your Mac, and your agents, see and touch your iPhone.
+private let commands: [(String, [(String, String)])] = [
+    ("Set up", [("setup [--device UDID] [--team ID]", "Run once, from the Vasistas folder"),
+                ("doctor", "Check what is missing")]),
+    ("Run", [("start | stop", "Start or end the runner on the iPhone"),
+             ("view", "Open the Mac app"),
+             ("mcp", "Tool server for coding agents"),
+             ("pause | resume", "Cut off or allow agents"),
+             ("autonomy [ask | full]", "Whether agents ask before sensitive actions"),
+             ("history [clear]", "What agents did lately")]),
+    ("Phone", [("screen [file.jpg]", "Save a screenshot and print what is on it"),
+               ("tap X Y | tap TEXT", "Touch a position or a visible text"),
+               ("swipe X1 Y1 X2 Y2", "Drag a finger"),
+               ("find TEXT", "Scroll down until the text shows"),
+               ("read", "Scroll through a list and print all its text"),
+               ("wait TEXT", "Wait up to 30 seconds for the text"),
+               ("type TEXT", "Type into the focused field"),
+               ("back | home | apps", "Move around"),
+               ("open BUNDLE | close BUNDLE", "Start or quit an app"),
+               ("url LINK", "Open a web address or app link"),
+               ("gesture NAME", "notifications, control_center, app_switcher, spotlight"),
+               ("pinch in|out", "Zoom with two fingers"),
+               ("rotate portrait|landscape", "Turn the screen"),
+               ("press BUTTON", "volume_up, volume_down, action, camera"),
+               ("siri TEXT", "Ask Siri"),
+               ("clipboard [TEXT]", "Read, or replace, the iPhone clipboard")])
+]
 
-  vasistas setup [--device UDID] [--team ID]   Run once, from the Vasistas folder
-  vasistas start | stop                        Start or end the runner on the iPhone
-  vasistas view                                Window with the live screen
-  vasistas mcp                                 Tool server for coding agents
-  vasistas pause | resume                      Cut off or allow agents
-  vasistas doctor                              Check what is missing
-  vasistas screen [file.jpg]                   Save a screenshot and print what is on it
-  vasistas tap X Y | tap TEXT                  Touch a position or a visible text
-  vasistas swipe X1 Y1 X2 Y2
-  vasistas type TEXT | home | open BUNDLE | apps
-  vasistas clipboard [TEXT]                    Read, or replace, the iPhone clipboard
-"""
+private var help: String {
+    var lines = [Style.bold("vasistas") + Style.dim("  your iPhone, from your Mac and your agents")]
+    for (title, entries) in commands {
+        lines += ["", Style.dim(title)]
+        lines += entries.map { "  " + $0.0.padding(toLength: 36, withPad: " ", startingAt: 0) + Style.dim($0.1) }
+    }
+    return lines.joined(separator: "\n")
+}
+
+/// Colour only when a person is reading.
+enum Style {
+    private static let on = isatty(STDOUT_FILENO) != 0 && ProcessInfo.processInfo.environment["NO_COLOR"] == nil
+    private static func wrap(_ code: String, _ text: String) -> String {
+        on ? "\u{1B}[\(code)m\(text)\u{1B}[0m" : text
+    }
+    static func bold(_ text: String) -> String { wrap("1", text) }
+    static func dim(_ text: String) -> String { wrap("2", text) }
+    static func green(_ text: String) -> String { wrap("32", text) }
+    static func red(_ text: String) -> String { wrap("31", text) }
+}
 
 @main
 enum CLI {
     static func main() {
-        do { try run(Array(CommandLine.arguments.dropFirst())) }
+        var arguments = Array(CommandLine.arguments.dropFirst())
+        // Opened from the Finder or the Dock, the app shows its window.
+        if arguments.isEmpty && Bundle.main.bundlePath.hasSuffix(".app") { arguments = ["view"] }
+        // The app runs its own main loop.
+        if arguments.first == "view" { return VasistasApp.main() }
+        do { try run(arguments) }
         catch {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
             exit(1)
@@ -42,13 +80,70 @@ enum CLI {
         case "setup": try setup(rest, store)
         case "start": try phone.start()
         case "stop": phone.stop(); print("Runner stopped.")
-        case "view": Window.open(phone: phone, store: store)
         case "mcp":
             phone.beforeSending = { try store.requireActive() }
             MCPServer(phone: phone, store: store).run()
         case "pause": try store.setPaused(true); print("Agents are cut off until `vasistas resume`.")
         case "resume": try store.setPaused(false); print("Agents may use the iPhone again.")
+        case "autonomy":
+            switch rest.first {
+            case "ask": try store.setAutonomous(false)
+            case "full":
+                // A person has to say so: an agent running commands must not grant itself this.
+                guard isatty(STDIN_FILENO) != 0 else { throw Failure("Run this yourself in a terminal, or use the app.") }
+                print("Agents will send, buy, delete and change settings without your go-ahead. Type “yes” to allow it.")
+                guard readLine() == "yes" else { return print("Nothing changed.") }
+                try store.setAutonomous(true)
+            case nil: break
+            default: throw Failure(help)
+            }
+            print(store.autonomous ? "Agents act without asking." : "Agents ask before sensitive actions.")
         case "doctor": try doctor(store, phone)
+        case "history":
+            if rest.first == "clear" { store.clearActivities(); return print("History cleared.") }
+            let time = DateFormatter()
+            time.dateFormat = "d MMM HH:mm:ss"
+            let activities = store.activities()
+            if activities.isEmpty { print("No agent activity yet.") }
+            for item in activities {
+                print("\(Style.dim(time.string(from: item.date)))  \(item.failed ? Style.red("✗") : " ") \(item.title)")
+            }
+        case "find":
+            guard !rest.isEmpty else { throw Failure(help) }
+            let text = rest.joined(separator: " ")
+            let sighting = try Navigator(phone: phone).scroll(to: text)
+            guard let word = sighting.matches.first else { throw Failure("“\(text)” didn't show up.") }
+            print("\(word.x),\(word.y)  \(word.text)")
+        case "wait":
+            guard !rest.isEmpty else { throw Failure(help) }
+            let text = rest.joined(separator: " ")
+            let outcome = try Navigator(phone: phone).wait(for: text, timeout: 30)
+            guard let word = outcome.sighting.matches.first else { throw Failure("“\(text)” didn't appear.") }
+            print("\(word.x),\(word.y)  \(word.text)")
+        case "read":
+            for row in try Navigator(phone: phone).collect().rows { print(row) }
+        case "back": try phone.back()
+        case "gesture":
+            guard let gesture = rest.first.flatMap(SystemGesture.init) else { throw Failure(help) }
+            try gesture.perform(on: phone)
+        case "pinch":
+            guard rest == ["in"] || rest == ["out"] else { throw Failure(help) }
+            try phone.zoom(in: rest == ["in"])
+        case "rotate":
+            guard let orientation = rest.first.flatMap(Orientation.init) else { throw Failure(help) }
+            try phone.rotate(orientation)
+        case "press":
+            guard let button = rest.first.flatMap(HardwareButton.init) else { throw Failure(help) }
+            try phone.press(button)
+        case "close":
+            guard let bundle = rest.first else { throw Failure(help) }
+            try phone.close(bundle: bundle)
+        case "url":
+            guard let link = rest.first else { throw Failure(help) }
+            try phone.openLink(link)
+        case "siri":
+            guard !rest.isEmpty else { throw Failure(help) }
+            try phone.siri(rest.joined(separator: " "))
         case "screen":
             let screen = try phone.screen()
             if let path = rest.first { try screen.jpeg.write(to: URL(fileURLWithPath: path)) }
@@ -62,7 +157,7 @@ enum CLI {
             }
         case "swipe":
             guard let p = numbers(4) else { throw Failure(help) }
-            try phone.swipe(x1: p[0], y1: p[1], x2: p[2], y2: p[3], hold: 0)
+            try phone.swipe(x1: p[0], y1: p[1], x2: p[2], y2: p[3])
         case "type": try phone.type(rest.joined(separator: " "))
         case "home": try phone.home()
         case "open":
@@ -82,42 +177,16 @@ enum CLI {
             return arguments[index + 1]
         }
         let runner = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Runner")
-        guard FileManager.default.fileExists(atPath: runner.appendingPathComponent("Runner.swift").path) else {
-            throw Failure("Run setup from the Vasistas folder, the one that contains Runner/.")
-        }
-        var device = option("--device")
-        if device == nil {
-            let devices = try Apple.devices()
-            guard devices.count == 1 else {
-                throw Failure(devices.isEmpty ? "No iPhone found. Connect it once by cable, unlock it and trust this Mac."
-                              : "Several devices. Pick one with --device:\n" +
-                                devices.map { "  \($0.udid)  \($0.name)" }.joined(separator: "\n"))
-            }
-            device = devices[0].udid
-        }
-        var team = option("--team")
-        if team == nil {
-            let teams = try Apple.teams()
-            guard teams.count == 1 else {
-                throw Failure(teams.isEmpty ? "No signing certificate. Add your Apple account in Xcode → Settings → Accounts, then build any app once."
-                              : "Several teams. Pick one with --team: " + teams.joined(separator: ", "))
-            }
-            team = teams[0]
-        }
-        try store.save(Config(device: device!, team: team!, runner: runner.path))
+        try Setup.configure(runner: runner, device: option("--device"), team: option("--team"), store: store)
         print("Saved. Next: `vasistas start` with the iPhone unlocked.")
     }
 
     static func doctor(_ store: Store, _ phone: Phone) throws {
-        func check(_ name: String, _ ok: Bool, _ fix: String) { print(ok ? "✓ \(name)" : "✗ \(name): \(fix)") }
-        check("Xcode", FileManager.default.fileExists(atPath: "/Applications/Xcode.app"), "install Xcode from the App Store")
-        let tools = (try? Shell.run("/usr/sbin/DevToolsSecurity", ["-status"]).text) ?? ""
-        check("Mac developer mode", tools.contains("enabled"), "run: sudo DevToolsSecurity -enable")
-        let config = try? store.config()
-        check("Setup", config != nil, "run `vasistas setup` from the Vasistas folder")
-        let devices = (try? Apple.devices()) ?? []
-        check("iPhone known to this Mac", devices.contains { $0.udid == config?.device }, "connect it by cable and trust the Mac")
-        check("Runner running", phone.isRunning, "run `vasistas start`")
+        for check in Setup.checks(store: store, phone: phone) {
+            print(check.ok ? "\(Style.green("✓")) \(check.name)"
+                  : "\(Style.red("✗")) \(check.name)  \(Style.dim(check.fix))")
+        }
         if store.paused { print("! Agents are paused. `vasistas resume` allows them.") }
+        if store.autonomous { print("! Agents act without asking. `vasistas autonomy ask` restores the question.") }
     }
 }
