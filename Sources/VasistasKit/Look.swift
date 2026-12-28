@@ -51,21 +51,23 @@ public struct Look {
         }
     }
 
-    /// Apps and web pages choose these strings. One must stay on its line and hide nothing.
+    /// Apps and web pages choose these strings. One must stay on its line, hide nothing and stay short.
+    /// The limit counts code points: one visible character can carry any number of them.
     static func clean(_ text: String) -> String {
         var result = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {
+            if result.count == 200 { break }
             if CharacterSet.newlines.contains(scalar) || scalar.properties.generalCategory == .control {
                 result.append(" ")
-            } else if scalar.properties.generalCategory != .format || scalar.value == 0x200D {
-                result.append(scalar) // 0x200D joins emoji; other invisible marks are dropped.
+            } else if !scalar.properties.isDefaultIgnorableCodePoint && scalar.properties.generalCategory != .format {
+                result.append(scalar) // Invisible code points can spell out text only a model reads.
             }
         }
         return String(result).trimmingCharacters(in: .whitespaces)
     }
 
-    private static func quoted(_ text: String) -> String {
-        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    static func quoted(_ text: String) -> String {
+        "\"" + clean(text).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
     /// Reads a capture. Without element names, the picture's text still works.

@@ -182,6 +182,22 @@ final class VasistasKitTests: XCTestCase {
         XCTAssertFalse(look.description.contains("\u{200E}"))
     }
 
+    func testInvisibleCodePointsAndEndlessCharactersAreCut() {
+        let hidden = "Pay\u{E0049}\u{E0067}\u{FE00}\u{FE0F}\u{200D}\u{2060}\u{E0100}"
+        XCTAssertEqual(Look.clean(hidden), "Pay")
+        XCTAssertEqual(Look.clean("e" + String(repeating: "\u{301}", count: 10_000)).unicodeScalars.count, 200)
+    }
+
+    func testSeveralMatchesAreQuotedAndBounded() {
+        let words = (0..<50).map { Word(text: "Go\n\"now\" \($0)", x: $0, y: 1) }
+        XCTAssertThrowsError(try ScreenText.find("go", in: words)) { error in
+            let message = error.localizedDescription
+            XCTAssertFalse(message.contains("\n"))
+            XCTAssertTrue(message.contains("\\\"now\\\""))
+            XCTAssertEqual(message.components(separatedBy: " at ").count, 9)
+        }
+    }
+
     func testANameAndAnotherTextInDifferentPlacesAreNotGuessed() {
         let controls = Controls(elements: [element("button", "OK", 60, 100)], keyboard: false)
         let look = Look(screen: Screen(jpeg: Data(), width: 400, height: 800), controls: controls,

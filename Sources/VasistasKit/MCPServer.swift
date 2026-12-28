@@ -119,15 +119,15 @@ public struct MCPServer {
             let found = exact.isEmpty ? apps.filter { $0.name.localizedCaseInsensitiveContains(wanted) } : exact
             guard let app = found.first, found.count == 1 else {
                 throw Failure(found.isEmpty ? "No app matches “\(wanted)”. Call phone_apps."
-                              : "Several apps match: " + found.map { "\($0.name) (\($0.bundle))" }.joined(separator: ", "))
+                              : "Several apps match: " + found.prefix(8).map { "\(Look.quoted($0.name)) (\($0.bundle))" }.joined(separator: ", "))
             }
             try store.requireActive()
             try phone.open(bundle: app.bundle)
-            return result("Opened \(app.name).", first: beat * 4)
+            return result("Opened \(Look.quoted(app.name)).", first: beat * 4)
         case "phone_apps":
             let query = arguments["query"] as? String ?? ""
             let apps = try phone.apps().filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-            return [Self.text(apps.map { "\($0.name) — \($0.bundle)" }.joined(separator: "\n"))]
+            return [Self.text(apps.map { "\(Look.clean($0.name)) — \($0.bundle)" }.joined(separator: "\n"))]
         case "phone_clipboard_read":
             let text = try phone.readClipboard()
             try store.requireActive()

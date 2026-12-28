@@ -137,8 +137,9 @@ final class VasistasRunner: XCTestCase {
             let value = type == .secureTextField ? "" : node.value.map { "\($0)" } ?? ""
             if !containers.contains(type), !label.isEmpty || !value.isEmpty, frame.width > 0, frame.height > 0,
                bounds.contains(CGPoint(x: frame.midX, y: frame.midY)), found.count < 400 {
-                found.append(["kind": kinds[type] ?? "item", "label": String(label.prefix(200)),
-                              "value": String(value.prefix(200)), "x": Int(frame.midX), "y": Int(frame.midY),
+                // Counted in code points: a single character can be arbitrarily long.
+                func short(_ text: String) -> String { String(String.UnicodeScalarView(text.unicodeScalars.prefix(400))) }
+                found.append(["kind": kinds[type] ?? "item", "label": short(label), "value": short(value), "x": Int(frame.midX), "y": Int(frame.midY),
                               "width": Int(frame.width), "height": Int(frame.height)])
             }
             for child in node.children {
