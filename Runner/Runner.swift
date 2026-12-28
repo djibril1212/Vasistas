@@ -20,13 +20,29 @@ final class VasistasRunner: XCTestCase {
         var finished = false
 
         let listener = try NWListener(using: .tcp, on: port)
+        var panel: Panel?
+        listener.stateUpdateHandler = { state in
+            RunLoop.main.perform {
+                guard !finished else { return }
+                switch state {
+                case .ready where panel == nil:
+                    panel = Panel()
+                    lastCommand = Date()
+                    print("VASISTAS_READY")
+                case .failed(let error):
+                    print("VASISTAS_LISTENER_FAILED \(error)")
+                    finished = true
+                default: break
+                }
+            }
+        }
         listener.newConnectionHandler = { connection in
             connection.start(queue: .global())
             // Only the developer tunnel may connect: other devices on the network are refused.
             guard Self.isDeveloperTunnel(connection) else { return connection.cancel() }
             Self.readLine(connection, Data()) { line in
                 RunLoop.main.perform {
-                    guard let request = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                    guard !finished, let request = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                           request["token"] as? String == token else { return connection.cancel() }
                     lastCommand = Date()
                     self.problem = nil
@@ -45,15 +61,15 @@ final class VasistasRunner: XCTestCase {
             }
         }
         listener.start(queue: .global())
-        let panel = Panel()
-        print("VASISTAS_READY")
 
         while !finished && Date().timeIntervalSince(lastCommand) < idle {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
         }
-        // Give the last reply time to leave.
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+        // Stop accepting commands, including those already queued on the run loop.
+        finished = true
         listener.cancel()
+        // The last reply still has its own connection.
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
         withExtendedLifetime(panel) {}
     }
 
@@ -86,8 +102,7 @@ final class VasistasRunner: XCTestCase {
 
     /// Turns a point of what is on screen into one of the upright phone, which is where iOS
     /// expects touches even when the app in front lies on its side.
-    private func upright() -> (CGPoint) -> CGPoint {
-        let size = XCUIScreen.main.screenshot().image.size
+    private func upright(_ size: CGSize) -> (CGPoint) -> CGPoint {
         guard size.width > size.height else { return { $0 } }
         if XCUIDevice.shared.orientation == .landscapeRight {
             return { CGPoint(x: $0.y, y: size.width - $0.x) }
@@ -102,7 +117,12 @@ final class VasistasRunner: XCTestCase {
     private func run(_ request: [String: Any]) -> ([String: Any], Data) {
         func number(_ key: String) -> Double { (request[key] as? NSNumber)?.doubleValue ?? 0 }
         func text(_ key: String) -> String { request[key] as? String ?? "" }
-        func point(_ x: String, _ y: String) -> CGPoint { CGPoint(x: number(x), y: number(y)) }
+        func point(_ x: String, _ y: String, in size: CGSize) -> CGPoint? {
+            guard let px = request[x] as? Double, let py = request[y] as? Double,
+                  px >= 0, py >= 0, px < size.width, py < size.height else { return nil }
+            return CGPoint(x: px, y: py)
+        }
+        let outside = "The point is outside the current screen. Check the screen and try again."
         func report(_ failure: String?) -> ([String: Any], Data) { (failure.map { ["error": $0] } ?? [:], Data()) }
         let command = text("cmd")
         // Stopped from the phone: nothing is seen or touched until it is allowed there.
@@ -130,28 +150,37 @@ final class VasistasRunner: XCTestCase {
             let body = try? JSONSerialization.data(withJSONObject: Elements.describe(roots))
             return ([:], body ?? Data())
         case "tap":
-            let target = upright()(point("x", "y"))
+            let size = XCUIScreen.main.screenshot().image.size
+            guard let touch = point("x", "y", in: size) else { return report(outside) }
+            let target = upright(size)(touch)
             if number("count") == 2, let failure = VasistasTouch(target, target, 0, 0, 0) { return report(failure) }
             return report(VasistasTouch(target, target, number("hold"), 0, 0))
         case "swipe":
-            let turned = upright()
+            let size = XCUIScreen.main.screenshot().image.size
+            guard let start = point("x1", "y1", in: size),
+                  let end = point("x2", "y2", in: size) else { return report(outside) }
+            let turned = upright(size)
             let move = number("duration") > 0 ? number("duration") : 0.2
-            return report(VasistasTouch(turned(point("x1", "y1")), turned(point("x2", "y2")), number("hold"), move,
+            return report(VasistasTouch(turned(start), turned(end), number("hold"), move,
                                         number("linger")))
         case "back":
-            let target = upright()
+            let size = XCUIScreen.main.screenshot().image.size
+            let target = upright(size)
             if let button = Elements.backButton(snapshots) {
                 return report(VasistasTouch(target(button), target(button), 0, 0, 0))
             }
             // No named button: swipe from the left edge, as a thumb would.
-            let size = XCUIScreen.main.screenshot().image.size
             return report(VasistasTouch(target(CGPoint(x: 1, y: size.height / 2)),
                                         target(CGPoint(x: size.width * 0.85, y: size.height / 2)), 0, 0.3, 0))
         case "pinch":
-            return report(VasistasPinch(upright()(point("x", "y")), number("from"), number("to"), 0.4))
+            let size = XCUIScreen.main.screenshot().image.size
+            guard let center = point("x", "y", in: size) else { return report(outside) }
+            return report(VasistasPinch(upright(size)(center), number("from"), number("to"), 0.4))
         case "type":
             var typed = text("text")
-            var deletions = Int(number("delete"))
+            guard var deletions = Int(exactly: number("delete")), (0...2000).contains(deletions) else {
+                return report("Invalid delete count.")
+            }
             if request["clear"] as? Bool == true {
                 let length = VasistasFocusedLength(VasistasSnapshots())
                 guard length >= 0 else { return report("No field has the keyboard. Tap the field first.") }

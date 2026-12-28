@@ -132,28 +132,40 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         process.standardError = output
         process.standardInput = FileHandle.nullDevice
         try process.run()
+        var connected = false
+        defer {
+            if !connected && process.isRunning { process.terminate() }
+        }
 
         let deadline = Date().addingTimeInterval(180)
         while Date() < deadline {
             let text = (try? String(contentsOf: runnerLog, encoding: .utf8)) ?? ""
-            if text.contains("VASISTAS_XCTEST_UNAVAILABLE") {
-                if process.isRunning { process.terminate() }
-                throw Failure("XCTest could not load. Check Xcode and iOS compatibility, then run vasistas start on the Mac.")
+            if !process.isRunning || text.contains("VASISTAS_XCTEST_UNAVAILABLE") || text.contains("VASISTAS_LISTENER_FAILED") {
+                throw Failure(Self.explain(text, log: "runner.log"))
             }
             if text.contains("VASISTAS_READY") {
                 session.address = try Apple.tunnelAddress(config.device)
-                try store.write(session, "session.json")
-                if isRunning { return log("Ready.") }
+                if try publishIfReady(session) {
+                    connected = true
+                    return log("Ready.")
+                }
             }
-            if !process.isRunning { throw Failure(Self.explain(text, log: "runner.log")) }
             Thread.sleep(forTimeInterval: 1)
         }
-        process.terminate()
         throw Failure("The runner didn't answer in time. Unlock the iPhone and look at ~/.vasistas/runner.log.")
+    }
+
+    // Other clients must never see a half-started session.
+    func publishIfReady(_ session: Session) throws -> Bool {
+        guard responds(session) else { return false }
+        try store.write(session, "session.json")
+        return true
     }
 
     static func explain(_ output: String, log: String) -> String {
         let known: [(String, String)] = [
+            ("VASISTAS_XCTEST_UNAVAILABLE", "XCTest could not load. Check Xcode and iOS compatibility, then run vasistas start on the Mac."),
+            ("VASISTAS_LISTENER_FAILED", "The iPhone could not listen for commands. Check whether another runner is active, then try again."),
             ("not been explicitly trusted", "Trust your developer profile on the iPhone: Settings → General → VPN & Device Management."),
             ("Developer Mode disabled", "Turn on Developer Mode on the iPhone: Settings → Privacy & Security."),
             ("DevToolsSecurity", "Enable developer tools on the Mac: sudo DevToolsSecurity -enable"),

@@ -13,6 +13,27 @@ final class SessionTests: XCTestCase {
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: store.folder) }
 
+    func testSessionIsPublishedOnlyAfterSuccessfulPing() throws {
+        var candidate = session
+        candidate.token = "candidate"
+        var ready = false
+        let phone = Phone(store: store) { _, payload, _ in
+            XCTAssertEqual(payload["cmd"] as? String, "ping")
+            XCTAssertEqual(payload["token"] as? String, candidate.token)
+            return (["ok": ready], Data())
+        }
+        XCTAssertFalse(try phone.publishIfReady(candidate))
+        XCTAssertEqual(store.currentSession, session)
+        ready = true
+        XCTAssertTrue(try phone.publishIfReady(candidate))
+        XCTAssertEqual(store.currentSession, candidate)
+    }
+
+    func testStartupErrorsIdentifyTheFailingStep() {
+        XCTAssertTrue(Phone.explain("VASISTAS_XCTEST_UNAVAILABLE", log: "runner.log").contains("XCTest"))
+        XCTAssertTrue(Phone.explain("VASISTAS_LISTENER_FAILED", log: "runner.log").contains("listen"))
+    }
+
     func testStopOnMacBlocksDirectDeviceOperations() throws {
         try store.setRunnerStopped(true)
         let phone = Phone(store: store) { _, _, _ in
