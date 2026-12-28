@@ -1,0 +1,89 @@
+import XCTest
+@testable import VasistasKit
+
+final class SessionTests: XCTestCase {
+    private let store = Store(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    private let config = Config(device: "first", team: "example", runner: "test")
+    private let session = Session(token: "session", address: "::1", device: "first", team: "example")
+
+    override func setUpWithError() throws {
+        try store.save(config)
+        try store.write(session, "session.json")
+    }
+
+    override func tearDownWithError() throws { try FileManager.default.removeItem(at: store.folder) }
+
+    func testStopOnMacBlocksDirectDeviceOperations() throws {
+        try store.setRunnerStopped(true)
+        let phone = Phone(store: store) { _, _, _ in
+            XCTFail("No runner request expected")
+            throw Failure("unexpected")
+        }
+        XCTAssertThrowsError(try phone.apps()) { XCTAssertTrue($0 is RunnerStopped) }
+        XCTAssertThrowsError(try phone.readClipboard()) { XCTAssertTrue($0 is RunnerStopped) }
+        XCTAssertThrowsError(try phone.writeClipboard("text")) { XCTAssertTrue($0 is RunnerStopped) }
+    }
+
+    func testPhoneDeniesDirectOperationsEvenWhenPingSucceeds() throws {
+        let phone = Phone(store: store) { _, request, _ in
+            XCTAssertEqual(request["token"] as? String, self.session.token)
+            if request["cmd"] as? String == "ping" { return (["ok": true], Data()) }
+            XCTAssertEqual(request["cmd"] as? String, "access")
+            return (["ok": false, "error": "stopped-on-phone"], Data())
+        }
+        XCTAssertTrue(phone.isRunning)
+        XCTAssertThrowsError(try phone.apps()) { XCTAssertEqual(($0 as? Paused)?.onPhone, true) }
+        XCTAssertThrowsError(try phone.readClipboard()) { XCTAssertEqual(($0 as? Paused)?.onPhone, true) }
+        XCTAssertThrowsError(try phone.writeClipboard("text")) { XCTAssertEqual(($0 as? Paused)?.onPhone, true) }
+    }
+
+    func testAccessRevokedDuringReadDiscardsContents() throws {
+        var blocked = false
+        let phone = Phone(store: store) { _, _, _ in
+            (blocked ? ["ok": false, "error": "stopped-on-phone"] : ["ok": true], Data())
+        }
+        XCTAssertThrowsError(try phone.withDeviceAccess(reading: true) { device in
+            XCTAssertEqual(device, config.device)
+            blocked = true
+            return "sensitive"
+        }) { XCTAssertEqual(($0 as? Paused)?.onPhone, true) }
+        XCTAssertTrue(blocked)
+    }
+
+    func testNoWriteIfPausedAfterAccessCheck() throws {
+        let phone = Phone(store: store) { _, _, _ in
+            try self.store.setPaused(true)
+            return (["ok": true], Data())
+        }
+        phone.beforeSending = { try self.store.requireActive() }
+        XCTAssertThrowsError(try phone.withDeviceAccess(reading: false) { _ in
+            XCTFail("Must not write")
+        }) { XCTAssertTrue($0 is Paused) }
+    }
+
+    func testCannotSwitchPhoneOrSigningTeamWithAnActiveSession() throws {
+        var next = config
+        next.team = "other"
+        XCTAssertThrowsError(try store.save(next))
+        next = config
+        next.device = "second"
+        XCTAssertThrowsError(try store.save(next))
+        XCTAssertEqual(store.currentSession, session)
+        try store.setRunnerStopped(true)
+        try store.save(next)
+        XCTAssertTrue(store.runnerStopped)
+        XCTAssertNil(store.read(Session.self, "session.json"))
+        try store.write(session, "session.json")
+        XCTAssertNil(store.currentSession)
+    }
+
+    func testReadCannotMoveToAnotherSession() throws {
+        let phone = Phone(store: store) { _, _, _ in (["ok": true], Data()) }
+        XCTAssertThrowsError(try phone.withDeviceAccess(reading: true) { _ in
+            var next = session
+            next.token = "new"
+            try store.write(next, "session.json")
+            return "sensitive"
+        }) { XCTAssertTrue($0.localizedDescription.contains("session changed")) }
+    }
+}

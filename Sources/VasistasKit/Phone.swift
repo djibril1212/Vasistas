@@ -62,7 +62,15 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     /// Checked right before each command leaves, including after a slow start. Throwing cancels it.
     public var beforeSending: () throws -> Void = {}
 
-    public init(store: Store = Store()) { self.store = store }
+    typealias Request = (String, [String: Any], Int) throws -> ([String: Any], Data)
+    private let request: Request
+
+    public convenience init(store: Store = Store()) { self.init(store: store, request: Link.request) }
+
+    init(store: Store, request: @escaping Request) {
+        self.store = store
+        self.request = request
+    }
 
     // MARK: Runner lifecycle
 
@@ -70,20 +78,17 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     private var runnerLog: URL { store.folder.appendingPathComponent("runner.log") }
 
     public var isRunning: Bool {
-        guard let session = store.read(Session.self, "session.json"), let address = session.address else { return false }
-        return (try? Link.request(address, ["cmd": "ping", "token": session.token], timeout: 10))?.0["ok"] as? Bool == true
+        guard let session = store.currentSession else { return false }
+        return responds(session)
     }
 
-    private func withRunnerLock(_ body: () throws -> Void) throws {
-        let lock = Darwin.open(try store.url("start.lock").path, O_CREAT | O_RDWR, 0o600)
-        guard lock >= 0 else { throw Failure("Cannot open the runner lock.") }
-        defer { Darwin.close(lock) }
-        guard flock(lock, LOCK_EX) == 0 else { throw Failure("Cannot lock the runner.") }
-        try body()
+    private func responds(_ session: Session) -> Bool {
+        guard let address = session.address else { return false }
+        return (try? request(address, ["cmd": "ping", "token": session.token], 10))?.0["ok"] as? Bool == true
     }
 
     public func start() throws {
-        try withRunnerLock {
+        try store.withRunnerLock {
             let wasStopped = store.runnerStopped
             try launch()
             if wasStopped { try store.setRunnerStopped(false) }
@@ -109,7 +114,8 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             throw Failure("Couldn't create a session key.")
         }
-        var session = Session(token: bytes.map { String(format: "%02x", $0) }.joined())
+        var session = Session(token: bytes.map { String(format: "%02x", $0) }.joined(),
+                              device: config.device, team: config.team)
         // Old test reports would pile up, one per start.
         try? FileManager.default.removeItem(at: derivedData.appendingPathComponent("Logs/Test"))
         FileManager.default.createFile(atPath: try store.url("runner.log").path, contents: nil,
@@ -163,10 +169,10 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     public func stop() throws {
         // Block new requests immediately, even while a build holds the lock.
         try store.setRunnerStopped(true)
-        try withRunnerLock {
+        try store.withRunnerLock {
             try store.setRunnerStopped(true)
             guard let session = store.read(Session.self, "session.json"), let address = session.address else { return }
-            guard let reply = try? Link.request(address, ["cmd": "stop", "token": session.token], timeout: 10),
+            guard let reply = try? request(address, ["cmd": "stop", "token": session.token], 10),
                   reply.0["ok"] as? Bool == true else {
                 throw Failure("Reconnection is off. The iPhone did not confirm the stop. To block access there, open Vasistas and tap Stop access.")
             }
@@ -175,24 +181,25 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     }
 
     @discardableResult
-    private func send(_ payload: [String: Any]) throws -> ([String: Any], Data) {
+    private func send(_ payload: [String: Any], in expected: Session? = nil) throws -> ([String: Any], Data, Session) {
         // Typing takes as long as the text is, and iOS waits for the app a link or Siri brings up.
         let slow = ["url", "siri", "open"].contains(payload["cmd"] as? String)
         let patience = (slow ? 150 : 60) + (payload["text"] as? String ?? "").count / 10
-        func attempt() throws -> ([String: Any], Data) {
+        func attempt() throws -> ([String: Any], Data, Session) {
             try store.requireRunnerEnabled()
-            guard let session = store.read(Session.self, "session.json"), let address = session.address else {
-                throw Link.Unreachable()
-            }
+            guard let session = store.currentSession, let address = session.address else { throw Link.Unreachable() }
+            if let expected, expected != session { throw Failure("The iPhone session changed. Try again.") }
             try beforeSending()
             var payload = payload
             payload["token"] = session.token
-            return try Link.request(address, payload, timeout: patience)
+            let (header, data) = try request(address, payload, patience)
+            return (header, data, session)
         }
-        let reply: ([String: Any], Data)
+        let reply: ([String: Any], Data, Session)
         do { reply = try attempt() } catch is Link.Unreachable {
+            guard expected == nil else { throw Failure("The iPhone session ended during the request.") }
             // Nothing was sent, so starting the runner is safe.
-            try withRunnerLock {
+            try store.withRunnerLock {
                 try store.requireRunnerEnabled()
                 try launch()
             }
@@ -207,7 +214,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             let error = reply.0["error"] as? String ?? "The iPhone refused the command."
             if error == "stopped-on-phone" { throw Paused(onPhone: true) }
             if error == "Unknown command." {
-                throw Failure("The runner on the iPhone is older than this Mac. Run `vasistas stop`, then try again.")
+                throw Failure("The runner on the iPhone is older than this Mac. Run `vasistas stop`, then `vasistas start`.")
             }
             throw Failure(error.contains("Locked") ? "The iPhone is locked. It has to be unlocked by hand, then try again." : error)
         }
@@ -217,7 +224,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     // MARK: Actions
 
     public func screen() throws -> Screen {
-        let (header, jpeg) = try send(["cmd": "screen"])
+        let (header, jpeg, _) = try send(["cmd": "screen"])
         guard let width = header["width"] as? Double, let height = header["height"] as? Double, !jpeg.isEmpty else {
             throw Failure("Couldn't capture the screen.")
         }
@@ -257,14 +264,36 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     public func close(bundle: String) throws { try send(["cmd": "close", "bundle": bundle]) }
     public func openLink(_ url: String) throws { try send(["cmd": "url", "url": url]) }
     public func siri(_ request: String) throws { try send(["cmd": "siri", "text": request]) }
-    public func apps() throws -> [App] { try Apple.apps(try store.config().device) }
+
+    // devicectl talks directly to a device. Ask that same device's runner
+    // first, then recheck reads before returning their contents to a client.
+    func withDeviceAccess<T>(reading: Bool, _ operation: (String) throws -> T) throws -> T {
+        let session = try send(["cmd": "access"]).2
+        guard let device = session.device, store.currentSession == session else {
+            throw Failure("This session is not associated with the selected iPhone.")
+        }
+        try store.requireRunnerEnabled()
+        try beforeSending()
+        let value = try operation(device)
+        if reading {
+            try send(["cmd": "access"], in: session)
+            try store.requireRunnerEnabled()
+            try beforeSending()
+        }
+        return value
+    }
+
+    public func apps() throws -> [App] { try withDeviceAccess(reading: true, Apple.apps) }
 
     public func readClipboard() throws -> String {
-        try Apple.devicectl(["device", "pasteboard", "paste", "--device", try store.config().device]).text
+        try withDeviceAccess(reading: true) { device in
+            try Apple.devicectl(["device", "pasteboard", "paste", "--device", device]).text
+        }
     }
 
     public func writeClipboard(_ text: String) throws {
-        _ = try Apple.devicectl(["device", "pasteboard", "copy", "--device", try store.config().device],
-                                input: Data(text.utf8))
+        try withDeviceAccess(reading: false) { device in
+            _ = try Apple.devicectl(["device", "pasteboard", "copy", "--device", device], input: Data(text.utf8))
+        }
     }
 }

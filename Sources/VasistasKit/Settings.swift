@@ -32,9 +32,11 @@ public struct RunnerStopped: LocalizedError {
 }
 
 /// What the Mac needs to talk to a running runner.
-struct Session: Codable {
+struct Session: Codable, Equatable {
     var token: String
     var address: String?
+    var device: String?
+    var team: String?
 }
 
 /// Everything Vasistas keeps lives in one private folder, `~/.vasistas`.
@@ -68,7 +70,39 @@ public struct Store {
         }
         return config
     }
-    public func save(_ config: Config) throws { try write(config, "config.json") }
+    func withRunnerLock(_ body: () throws -> Void) throws {
+        let lock = Darwin.open(try url("start.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard lock >= 0 else { throw Failure("Cannot open the runner lock.") }
+        defer { Darwin.close(lock) }
+        guard flock(lock, LOCK_EX) == 0 else { throw Failure("Cannot lock the runner.") }
+        try body()
+    }
+
+    var currentSession: Session? {
+        guard let session = read(Session.self, "session.json") else { return nil }
+        // Local simulator sessions have no physical device and cannot use devicectl.
+        if session.device == nil && ["::1", "127.0.0.1"].contains(session.address), (try? config()) == nil {
+            return session
+        }
+        guard let config = try? config(), session.device == config.device, session.team == config.team else {
+            return nil
+        }
+        return session
+    }
+
+    public func save(_ config: Config) throws {
+        try withRunnerLock {
+            if let previous = try? self.config(),
+               previous.device != config.device || previous.team != config.team,
+               read(Session.self, "session.json") != nil {
+                guard runnerStopped else {
+                    throw Failure("Stop Runner before changing iPhone or signing team.")
+                }
+                try FileManager.default.removeItem(at: folder.appendingPathComponent("session.json"))
+            }
+            try write(config, "config.json")
+        }
+    }
 
     /// An explicit stop survives the mirror's refresh loop and other Mac clients.
     public var runnerStopped: Bool {
@@ -90,6 +124,7 @@ public struct Store {
     /// Agents call this right before acting: a pause can arrive while an action is being prepared.
     public func requireActive() throws {
         if paused { throw Paused() }
+        try requireRunnerEnabled()
     }
     public func setPaused(_ paused: Bool) throws { try flag("paused", paused) }
 

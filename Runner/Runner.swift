@@ -109,7 +109,7 @@ final class VasistasRunner: XCTestCase {
         if Panel.stopped && command != "ping" { return (["error": "stopped-on-phone"], Data()) }
 
         switch command {
-        case "ping":
+        case "ping", "access":
             return ([:], Data())
         case "screen":
             var image = XCUIScreen.main.screenshot().image

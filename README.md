@@ -58,7 +58,12 @@ is no sound.
 Open **Vasistas** on your iPhone to check whether a session is active.
 When offline, opening the icon leaves the phone disconnected. Start a session
 from the Mac. **Stop access** blocks screen reading and control even across
-session restarts, until you tap **Allow again** on the phone.
+session restarts, until you tap **Allow again** on the phone. Vasistas also
+checks access before using Apple's tools to list apps or transfer clipboard
+text. An operation already sent to iOS may finish after you press Stop.
+
+To switch to another iPhone or signing team, choose **Stop Runner**, update
+**Setup**, then choose **Start Runner**. Each session belongs to one device.
 
 The history holds the last 100 actions in `~/.vasistas`, on your Mac only. It
 keeps the names that were tapped, never what was typed or copied.

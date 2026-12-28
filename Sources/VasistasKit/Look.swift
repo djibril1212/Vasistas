@@ -90,6 +90,7 @@ public struct Look {
         let controls: Controls?
         do { controls = try phone.elements() }
         catch let paused as Paused { throw paused }
+        catch let stopped as RunnerStopped { throw stopped }
         catch { controls = nil }
         let words: [Word]
         do { words = try ScreenText.words(in: screen) }
