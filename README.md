@@ -1,6 +1,12 @@
-# Vasistas
+<div align="center">
 
-**Let the agents on your Mac see and touch your real iPhone.**
+<img src="docs/assets/hero.png" alt="Vasistas: your agents, on your real iPhone" width="100%">
+
+**Computer use for your real iPhone: the agents on your Mac see it, touch it and type in it.**
+
+[What it does](#what-it-does) · [The app](#the-app) · [Install](#install) · [Connect your agent](#connect-your-agent) · [Read this first](#read-this-first)
+
+</div>
 
 iPhone Mirroring isn't available in the European Union. Vasistas gives your
 coding agent (Open Code, Claude Code, or any MCP client) a way into your phone
@@ -14,18 +20,48 @@ A *vasistas* is the little window in a door you peek through.
 | Tool | What the agent can do |
 | --- | --- |
 | `phone_screen` | Get a screenshot, the named buttons, icons and fields, and other text, with positions |
-| `phone_tap` | Tap a word or a position, long press, double tap |
-| `phone_swipe` | Scroll, change page, drag an item |
-| `phone_type` | Type into the focused field |
-| `phone_home`, `phone_open_app`, `phone_apps` | Move between apps |
+| `phone_tap`, `phone_swipe`, `phone_pinch` | Tap, long press, double tap, drag, zoom with two fingers |
+| `phone_type` | Type into a field, empty it first, erase characters |
+| `phone_gesture` | Go back, app switcher, notifications, Control Center, Spotlight |
+| `phone_scroll_to`, `phone_wait_for` | Scroll until something shows, wait for it to appear or leave |
+| `phone_read_list` | Scroll through a list or a conversation and bring all its text back |
+| `phone_home`, `phone_open_app`, `phone_close_app`, `phone_apps` | Move between apps |
+| `phone_open_url` | Open a web address or an app link |
+| `phone_rotate`, `phone_press`, `phone_siri` | Turn the screen, press volume, Action or camera, ask Siri |
 | `phone_clipboard_read`, `phone_clipboard_write` | Move text between phone and Mac |
 
 Every action returns the screen that followed, once it stops moving, so the
 agent doesn't have to ask.
 
-`vasistas view` also opens a window with the screen: click to tap, drag to
-swipe, type on your Mac keyboard. It refreshes a few times a second; it is not
-a video stream, and there is no sound.
+## The app
+
+<div align="center">
+<img src="docs/assets/window.png" alt="The Vasistas app: a sidebar, the iPhone screen in the middle, the agent's recent actions on the right" width="820">
+<br>
+<sub>The Mac app, showing a made-up iPhone app.</sub>
+</div>
+
+`./scripts/make-app.sh --install` puts **Vasistas** in `~/Applications`
+(`vasistas view` opens the same thing from the Terminal):
+
+- **iPhone**: the live screen. Click to tap, drag to swipe, type and paste from
+  your keyboard. Home, back, app switcher, rotation and both clipboards are in
+  the toolbar and the menu bar.
+- **Activity**: what your agents did.
+- **Agents**: connect Open Code, Claude Code or Codex in one click.
+- **Setup**: what is missing, and a button to set up your iPhone.
+- **In the menu bar**: pause the agents while the window is closed.
+
+The screen refreshes a few times a second; it is not a video stream, and there
+is no sound.
+
+On the iPhone, the runner shows up as **Vasistas**. While it is up, opening it
+gives a **Stop access** button: the runner then refuses every command until you
+allow it again on the phone.
+
+The history holds the last 100 actions in `~/.vasistas`, on your Mac only. It
+keeps the names that were tapped, never what was typed or copied.
+`vasistas history clear` erases it.
 
 ## Read this first
 
@@ -35,9 +71,14 @@ a video stream, and there is no sound.
 - **The agent can do what you can do** on the unlocked phone. It is told to ask
   before sending, buying or deleting, but that is an instruction, not a lock.
   Watch it.
-- **`vasistas pause` is not a security boundary.** It refuses the tools above.
-  An agent that can run shell commands could undo it or call the command line.
-  To really stop, lock the phone or unplug it.
+- **Full autonomy is yours to turn on.** In the app's Settings, or with
+  `vasistas autonomy full`, agents stop asking first. A message or a web page
+  that misleads one can then make it act in your name. It is off by default.
+  As with pause, an agent that can run shell commands could flip the switch.
+- **Pause is not a security boundary.** It refuses the tools above, but an
+  agent that can run shell commands could undo it. **Stop access** on the
+  iPhone is out of reach of those tools. Against an agent with a shell, only
+  locking or unplugging the phone is sure.
 
 ## Requirements
 
@@ -47,8 +88,11 @@ a video stream, and there is no sound.
   lasts 7 days and is renewed at a later start. It counts towards the few apps
   a free account can install on one phone.
 
-Tested so far on one setup only: macOS 27, Xcode 27.3, iOS 27.3, with a cable.
-Reports from other versions are welcome.
+Tested so far on one setup: macOS 27 and Xcode 27.3, with an iPhone on iOS 27.3
+by cable for seeing, tapping, swiping, typing, opening apps and the clipboard.
+The newer tools (gestures, zoom, rotation, lists, links, Siri, the Stop button)
+have been tried on an iOS 18.1 simulator, not yet on a real iPhone. Hardware
+buttons have not been tried at all. Reports are welcome.
 
 ## Install
 
@@ -67,6 +111,9 @@ mkdir -p ~/.local/bin && cp .build/release/vasistas ~/.local/bin/
 ~/.local/bin/vasistas setup          # run from the Vasistas folder
 ~/.local/bin/vasistas start          # with the phone unlocked
 ```
+
+Or build the app (`./scripts/make-app.sh --install`) and use its **Setup** and
+**Agents** pages instead of the last two commands and the next section.
 
 The first time, iOS may ask you to trust your developer profile in
 *Settings → General → VPN & Device Management*. Keep the folder where it is:
@@ -103,18 +150,21 @@ without one. `vasistas stop` ends it sooner.
 ## Command line
 
 ```
-vasistas start | stop | view | mcp | pause | resume | doctor
-vasistas screen [file.jpg]
-vasistas tap X Y | tap TEXT
-vasistas swipe X1 Y1 X2 Y2
-vasistas type TEXT | home | open BUNDLE | apps
+vasistas setup | doctor
+vasistas start | stop | view | mcp | pause | resume | history [clear]
+vasistas autonomy [ask | full]
+vasistas screen [file.jpg] | read
+vasistas tap X Y | tap TEXT | swipe X1 Y1 X2 Y2
+vasistas find TEXT | wait TEXT | type TEXT
+vasistas back | home | apps | open BUNDLE | close BUNDLE | url LINK
+vasistas gesture NAME | pinch in|out | rotate WAY | press BUTTON | siri TEXT
 vasistas clipboard [TEXT]
 ```
 
 ## Limits
 
 - The phone must be unlocked. Vasistas can't enter your passcode or pass
-  Face ID. For long tasks, set *Settings → Display & Brightness → Auto-Lock*
+  Face ID, and can't confirm a payment. For long tasks, set *Settings → Display & Brightness → Auto-Lock*
   to a longer delay, and put it back afterwards.
 - Don't use the phone while an agent is working on it: you would be tapping
   against each other.
@@ -124,9 +174,9 @@ vasistas clipboard [TEXT]
   single characters.
 - Apps and web pages choose their own names, so a button can be named other
   than what it shows. The agent gets the picture too, but it can be fooled.
-- Portrait is what has been tested.
-- Touch, typing and element names rely on private XCTest interfaces, so a new iOS or Xcode can
-  break them.
+- Opening a link can take a while before iOS says it is done.
+- Touch, typing and element names rely on private XCTest interfaces, so a new
+  iOS or Xcode can break them.
 
 ## How it works
 
@@ -144,10 +194,16 @@ none. State and logs are in `~/.vasistas`.
 
 ```sh
 swift test
+swift run vasistas-art readme docs/assets   # redraw the pictures above
 ```
 
-`Sources/VasistasKit` is the Mac side, `Sources/vasistas` the command line and
-the window, `Runner` what runs on the phone.
+| Folder | What is in it |
+| --- | --- |
+| `Sources/VasistasKit` | The Mac side: phone, tools, screen reading, history |
+| `Sources/VasistasUI` | The Mac app, the icon and the look |
+| `Sources/vasistas` | The command line |
+| `Sources/vasistas-art` | Draws the icon and the pictures from the real views |
+| `Runner` | What runs on the phone |
 
 ## Credits and related work
 
