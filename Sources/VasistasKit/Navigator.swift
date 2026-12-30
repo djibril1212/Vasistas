@@ -7,11 +7,14 @@ public struct Navigator {
     let check: () throws -> Void
     /// How long to wait between two captures while the screen is still moving.
     let beat: TimeInterval
+    let recognize: ScreenText.Recognizer
 
-    public init(phone: PhoneControl, check: @escaping () throws -> Void = {}, beat: TimeInterval = 0.25) {
+    public init(phone: PhoneControl, check: @escaping () throws -> Void = {}, beat: TimeInterval = 0.25,
+                recognize: @escaping ScreenText.Recognizer = ScreenText.words) {
         self.phone = phone
         self.check = check
         self.beat = beat
+        self.recognize = recognize
     }
 
     /// Where to look for something that isn't on screen.
@@ -48,7 +51,7 @@ public struct Navigator {
         while true {
             try check()
             let screen = try settledScreen()
-            let look = try Look.read(screen, from: phone)
+            let look = try Look.read(screen, from: phone, recognize: recognize)
             let matches = look.locate(query)
             // Rows that look alike can fool the picture, so what they say has to match too.
             let names = look.elements.map(\.label) + look.words.map(\.text)
@@ -94,7 +97,7 @@ public struct Navigator {
         while true {
             try check()
             let screen = try settledScreen()
-            let rows = Self.rows(of: try Look.read(screen, from: phone))
+            let rows = Self.rows(of: try Look.read(screen, from: phone, recognize: recognize))
             // What the last screen already showed is not new, headers and tab bars included.
             var known = previous.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
             let fresh = rows.filter { row in
@@ -139,14 +142,18 @@ public struct Navigator {
     /// Looks until the text is there, or until it is gone. `met` is false when time ran out.
     public func wait(for query: String, gone: Bool = false, timeout: TimeInterval = 10) throws
         -> (sighting: Sighting, met: Bool) {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        func remaining() -> TimeInterval { max(0, deadline - ProcessInfo.processInfo.systemUptime) }
         while true {
             try check()
-            let look = try Look.read(try phone.screen(), from: phone)
+            let look = try Look.read(try phone.screen(), from: phone) { screen, budget in
+                // Zero asks for one observation without polling.
+                try recognize(screen, timeout == 0 ? budget : min(budget, remaining()))
+            }
             let matches = look.locate(query)
             let met = matches.isEmpty == gone
-            if met || Date() >= deadline { return (Sighting(look: look, matches: matches, swipes: 0), met) }
-            Thread.sleep(forTimeInterval: beat * 2)
+            if !met { Thread.sleep(forTimeInterval: min(beat * 2, remaining())) }
+            if met || remaining() == 0 { return (Sighting(look: look, matches: matches, swipes: 0), met) }
         }
     }
 }

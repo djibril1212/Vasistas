@@ -11,11 +11,74 @@ public struct Word: Equatable {
     public let y: Int
 }
 
+/// Vision can keep working after the caller gives up. Only the worker frees the
+/// slot, so a slow request can't leave a queue of old screenshots to process.
+final class RecognitionWorker {
+    enum Problem: LocalizedError, Equatable {
+        case busy, timedOut
+
+        var errorDescription: String? {
+            switch self {
+            case .busy: return "Text recognition is still busy. Try again with a fresh screen."
+            case .timedOut: return "Text recognition timed out. Try again with a fresh screen."
+            }
+        }
+    }
+
+    private let slot = DispatchSemaphore(value: 1)
+
+    func run(timeout: TimeInterval, _ recognize: @escaping () throws -> [Word]) throws -> [Word] {
+        guard timeout.isFinite, timeout > 0 else { throw Problem.timedOut }
+        let deadline = DispatchTime.now() + timeout
+        guard slot.wait(timeout: .now()) == .success else { throw Problem.busy }
+        // Each job owns its result. Only read it after the job has finished.
+        var result: Result<[Word], Error>?
+        let work = DispatchWorkItem { [slot] in
+            defer { slot.signal() }
+            result = Result(catching: recognize)
+        }
+        DispatchQueue.global(qos: .userInitiated).async(execute: work)
+        guard work.wait(timeout: deadline) == .success, DispatchTime.now() <= deadline, let result else {
+            throw Problem.timedOut
+        }
+        return try result.get()
+    }
+}
+
 /// Reads the captured picture itself, so it always matches what is on screen.
 public enum ScreenText {
-    public static func words(in screen: Screen) throws -> [Word] {
+    public typealias Recognizer = (Screen, TimeInterval) throws -> [Word]
+    public static let recognitionTimeout: TimeInterval = 2
+    private static let accurateWorker = RecognitionWorker()
+    private static let fastWorker = RecognitionWorker()
+
+    public static func words(in screen: Screen, timeout: TimeInterval = recognitionTimeout) throws -> [Word] {
+        try read(timeout: timeout) {
+            try accurateWorker.run(timeout: $0) { try recognize(screen, level: .accurate) }
+        } fallback: {
+            try fastWorker.run(timeout: $0) { try recognize(screen, level: .fast) }
+        }
+    }
+
+    /// Compiling the accurate model on first use can take tens of seconds.
+    /// Reserve part of the same budget for Vision's fast pass on this frame.
+    static func read(timeout: TimeInterval, accurate: (TimeInterval) throws -> [Word],
+                     fallback: (TimeInterval) throws -> [Word]) throws -> [Word] {
+        guard timeout.isFinite, timeout > 0 else { throw RecognitionWorker.Problem.timedOut }
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        do {
+            return try accurate(timeout * 0.65)
+        } catch {
+            // Vision can also report that the accurate model failed to compile.
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw RecognitionWorker.Problem.timedOut }
+            return try fallback(remaining)
+        }
+    }
+
+    private static func recognize(_ screen: Screen, level: VNRequestTextRecognitionLevel) throws -> [Word] {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
+        request.recognitionLevel = level
         request.automaticallyDetectsLanguage = true
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(data: screen.jpeg).perform([request])

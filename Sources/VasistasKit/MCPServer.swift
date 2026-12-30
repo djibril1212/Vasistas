@@ -7,11 +7,14 @@ public struct MCPServer {
 
     /// How long to wait between two captures while the screen is still moving.
     let beat: TimeInterval
+    let recognize: ScreenText.Recognizer
 
-    public init(phone: PhoneControl, store: Store = Store(), beat: TimeInterval = 0.25) {
+    public init(phone: PhoneControl, store: Store = Store(), beat: TimeInterval = 0.25,
+                recognize: @escaping ScreenText.Recognizer = ScreenText.words) {
         self.phone = phone
         self.store = store
         self.beat = beat
+        self.recognize = recognize
     }
 
     public func run() {
@@ -141,14 +144,14 @@ public struct MCPServer {
             return [Self.text(report)]
         case "phone_screen":
             let image = try flag("image", default: true)
-            let content = try picture(try Look.read(try phone.screen(), from: phone))
+            let content = try picture(Look.read(phone.screen(), from: phone, allowPartial: true, recognize: recognize))
             return image ? content : Array(content.dropFirst())
         case "phone_tap":
             var x = try coordinate("x"), y = try coordinate("y")
             let hold = min(try number("hold") ?? 0, 5)
             let twice = try flag("double")
             if let query = arguments["text"] as? String, !query.isEmpty {
-                let look = try Look.read(try phone.screen(), from: phone)
+                let look = try Look.read(phone.screen(), from: phone, recognize: recognize)
                 try store.requireActive()
                 let word = try look.find(query)
                 (x, y) = (Double(word.x), Double(word.y))
@@ -292,7 +295,8 @@ public struct MCPServer {
         do {
             try store.requireActive()
             let screen = try navigator.settledScreen(first: first)
-            return [Self.text(done + " The screen now:")] + (try picture(try Look.read(screen, from: phone)))
+            let look = try Look.read(screen, from: phone, allowPartial: true, recognize: recognize)
+            return [Self.text(done + " The screen now:")] + (try picture(look))
         } catch {
             // The action already happened: reporting a failure would invite doing it twice.
             return [Self.text("\(done) Couldn't read the screen afterwards: \(error.localizedDescription)")]
@@ -308,6 +312,6 @@ public struct MCPServer {
     }
 
     private var navigator: Navigator {
-        Navigator(phone: phone, check: { try store.requireActive() }, beat: beat)
+        Navigator(phone: phone, check: { try store.requireActive() }, beat: beat, recognize: recognize)
     }
 }

@@ -179,7 +179,7 @@ enum CLI {
         case "screen":
             let screen = try phone.screen()
             if let path = rest.first { try screen.jpeg.write(to: URL(fileURLWithPath: path)) }
-            print(try Look.read(screen, from: phone).description)
+            print(try Look.read(screen, from: phone, allowPartial: true).description)
         case "tap":
             if let point = numbers(2) { try phone.tap(x: point[0], y: point[1], hold: 0, double: false) }
             else {

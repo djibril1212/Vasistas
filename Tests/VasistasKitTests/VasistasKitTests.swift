@@ -72,7 +72,7 @@ final class VasistasKitTests: XCTestCase {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         store = Store(folder: folder)
         phone = FakePhone()
-        server = MCPServer(phone: phone, store: store, beat: 0)
+        server = MCPServer(phone: phone, store: store, beat: 0, recognize: { _, _ in [] })
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
@@ -226,6 +226,26 @@ final class VasistasKitTests: XCTestCase {
         let reply = try call("phone_home")
         XCTAssertFalse(reply.failed)
         XCTAssertTrue(reply.text.contains("Couldn't read the screen"))
+        XCTAssertEqual(phone.calls, ["home"])
+    }
+
+    func testSlowRecognitionAllowsDisplayButNeverGuessesOrRepeatsAnAction() throws {
+        server = MCPServer(phone: phone, store: store, beat: 0, recognize: { _, _ in
+            throw RecognitionWorker.Problem.timedOut
+        })
+        phone.captures = [capture(0)]
+        phone.controls = Controls(elements: [element("button", "Send", 100, 200)], keyboard: false)
+        let screen = try call("phone_screen")
+        XCTAssertFalse(screen.failed)
+        XCTAssertTrue(screen.text.contains("Text recognition unavailable"))
+        XCTAssertTrue(screen.text.contains("Send"))
+        XCTAssertTrue(try call("phone_tap", ["text": "Send"]).failed)
+        XCTAssertTrue(try call("phone_wait_for", ["text": "Loading", "gone": true]).failed)
+        XCTAssertTrue(try call("phone_scroll_to", ["text": "More"]).failed)
+        XCTAssertTrue(try call("phone_read_list").failed)
+        let home = try call("phone_home")
+        XCTAssertFalse(home.failed)
+        XCTAssertTrue(home.text.contains("Text recognition unavailable"))
         XCTAssertEqual(phone.calls, ["home"])
     }
 

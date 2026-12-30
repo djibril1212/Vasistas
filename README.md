@@ -189,6 +189,11 @@ It reads only the visible controls iOS names, omits password values and
 returns up to 60 matches by default (1–200). A search can start a session.
 Use `phone_screen` for text or icons that the app leaves unnamed.
 
+Vasistas allows up to two seconds for local text recognition per image.
+If the accurate model stalls, it tries Vision’s fast mode within that time.
+If neither can read the image, the screen report marks the missing text.
+Text taps, list reading and searches that depend on the image stop there.
+
 ## Limits
 
 - The phone must be unlocked. Vasistas can't enter your passcode or pass
