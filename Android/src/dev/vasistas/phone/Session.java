@@ -22,6 +22,9 @@ final class Session {
 
     static synchronized void end() { token = null; }
 
+    /** For the Wi-Fi, where the key itself comes through an encrypted channel. */
+    static synchronized boolean holds(String key) { return active() && token.equals(key); }
+
     static synchronized boolean active() {
         if (token != null && SystemClock.elapsedRealtime() - lastCommand > IDLE) token = null;
         return token != null;

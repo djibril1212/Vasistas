@@ -13,4 +13,13 @@
     <string name="blocked_detail">Ton ordinateur ne peut plus voir ni contrôler ce téléphone. Le blocage reste actif d’une session à l’autre.</string>
     <string name="stop">Bloquer l’accès</string>
     <string name="allow">Autoriser à nouveau</string>
+    <string name="pair">Connecter en Wi-Fi</string>
+    <string name="forget">Oublier %1$s</string>
+    <string name="pairing_title">En attente de ton ordinateur.</string>
+    <string name="pairing_detail">Sur le Mac, ouvre Vasistas, puis Setup, et choisis ce téléphone. Les deux doivent être sur le même Wi-Fi.\n\n%1$s</string>
+    <string name="pairing_offline">Ce téléphone n’est pas en Wi-Fi. Connecte-le au même réseau que ton ordinateur.</string>
+    <string name="cancel">Annuler</string>
+    <string name="compare_detail">« %1$s » affiche-t-il le même code ? Sinon, choisis Non : quelqu’un d’autre essaie peut-être de se connecter.</string>
+    <string name="same">C’est le même</string>
+    <string name="different">Non</string>
 </resources>

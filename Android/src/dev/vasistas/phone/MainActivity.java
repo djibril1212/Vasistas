@@ -20,13 +20,15 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.net.InetAddress;
+import java.util.List;
 
 /** Says who can see the phone, and holds the switch. The same screen as on an iPhone. */
 public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final GradientDrawable shape = new GradientDrawable();
     private TextView title, detail;
-    private Button action;
+    private Button action, second;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -62,13 +64,23 @@ public final class MainActivity extends Activity {
         action.setStateListAnimator(null);
         action.setTextSize(17);
         action.setOnClickListener(button -> act());
+        // Nothing drawn over the screen may borrow the finger.
+        action.setFilterTouchesWhenObscured(true);
+
+        second = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        second.setAllCaps(false);
+        second.setTextSize(17);
+        second.setFilterTouchesWhenObscured(true);
+        second.setOnClickListener(button -> actOnWifi());
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        LinearLayout.LayoutParams bottom = spaced(16);
-        bottom.bottomMargin = dp(16);
-        page.addView(action, bottom);
+        page.addView(action, spaced(16));
+        LinearLayout.LayoutParams bottom = spaced(4);
+        bottom.bottomMargin = dp(8);
+        page.addView(second, bottom);
+        second.setMinHeight(dp(48));
         action.setMinHeight(dp(56));
         page.setOnApplyWindowInsetsListener((view, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -99,23 +111,53 @@ public final class MainActivity extends Activity {
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
     private void act() {
-        if (Session.blocked(this)) Session.setBlocked(this, false);
+        if (Pairing.question() != null) Pairing.settle(true);
+        else if (Pairing.open()) Pairing.cancel();
+        else if (Session.blocked(this)) Session.setBlocked(this, false);
         else if (PhoneService.running()) Session.setBlocked(this, true);
         // In a task of its own: opening Vasistas again must show this screen, not the settings.
         else startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         refresh();
     }
 
+    private void actOnWifi() {
+        if (Pairing.question() != null) Pairing.cancel();
+        else if (Pairing.computer(this) != null) Pairing.forget(this);
+        else Pairing.begin();
+        refresh();
+    }
+
     private void refresh() {
+        PhoneService.matchWifi(this);
         boolean blocked = Session.blocked(this);
         boolean allowed = PhoneService.running();
         boolean online = allowed && Session.active();
-        show(title, blocked ? R.string.blocked_title : !allowed ? R.string.off_title : online ? R.string.online_title : R.string.offline_title);
-        show(detail, blocked ? R.string.blocked_detail : !allowed ? R.string.off_detail : online ? R.string.online_detail : R.string.offline_detail);
-        show(action, blocked ? R.string.allow : allowed ? R.string.stop : R.string.off_action);
-        // Red only while there is something to cut off.
-        boolean urgent = online && !blocked;
+        String[] question = Pairing.question();
+        String computer = Pairing.computer(this);
+        boolean urgent = false;
+        if (question != null) {
+            show(title, question[1].substring(0, 3) + " " + question[1].substring(3));
+            show(detail, getString(R.string.compare_detail, question[0]));
+            show(action, getString(R.string.same));
+            show(second, getString(R.string.different));
+        } else if (Pairing.open()) {
+            List<InetAddress> addresses = Wifi.addresses(this);
+            show(title, getString(R.string.pairing_title));
+            show(detail, addresses.isEmpty() ? getString(R.string.pairing_offline)
+                    : getString(R.string.pairing_detail, addresses.get(0).getHostAddress()));
+            show(action, getString(R.string.cancel));
+        } else {
+            show(title, getString(blocked ? R.string.blocked_title : !allowed ? R.string.off_title : online ? R.string.online_title : R.string.offline_title));
+            show(detail, getString(blocked ? R.string.blocked_detail : !allowed ? R.string.off_detail : online ? R.string.online_detail : R.string.offline_detail));
+            show(action, getString(blocked ? R.string.allow : allowed ? R.string.stop : R.string.off_action));
+            show(second, computer == null ? getString(R.string.pair) : getString(R.string.forget, computer));
+            // Red only while there is something to cut off.
+            urgent = online && !blocked;
+        }
+        boolean offered = question != null || (!Pairing.open() && (computer != null || (allowed && !blocked)));
+        second.setVisibility(offered ? View.VISIBLE : View.INVISIBLE);
         shape.setColor(urgent ? 0xFFC62828 : accent());
+        second.setTextColor(title.getTextColors());
     }
 
     /** The colour the person's wallpaper gave the phone, where Android offers it. */
@@ -124,8 +166,8 @@ public final class MainActivity extends Activity {
     }
 
     // Only when it changes, or TalkBack would repeat it every second.
-    private void show(TextView view, int words) {
-        if (!getString(words).contentEquals(view.getText())) view.setText(words);
+    private void show(TextView view, String words) {
+        if (!words.contentEquals(view.getText())) view.setText(words);
     }
 
     private final Runnable tick = new Runnable() {
@@ -134,4 +176,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); tick.run(); }
     @Override protected void onPause() { super.onPause(); handler.removeCallbacks(tick); }
+
+    /** Pairing only lasts while the person looks at it. */
+    @Override protected void onStop() {
+        super.onStop();
+        if (isChangingConfigurations() || !Pairing.open()) return;
+        Pairing.cancel();
+        PhoneService.matchWifi(this);
+    }
 }

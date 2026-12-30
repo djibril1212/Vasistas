@@ -79,19 +79,21 @@ final class Server implements Runnable {
         String signed = "computer:" + hello + ":" + nonce + ":" + body;
         // One command at a time. The key is checked when its turn comes: the session may have ended meanwhile.
         synchronized (handler) {
-            if (Session.accepts(envelope.optString("proof"), signed)) carryOut(client, new JSONObject(body));
+            if (Session.accepts(envelope.optString("proof"), signed)) carryOut(client, new JSONObject(body), handler);
             else refuse(client);
         }
     }
 
     /** Lets the computer begin a new session: the key goes with the app's process. */
-    private static void refuse(Socket client) throws Exception {
+    static void refuse(Socket client) throws Exception { refuse(client, "no-session"); }
+
+    static void refuse(Socket client, String why) throws Exception {
         Reply refusal = new Reply();
-        refusal.header.put("error", "no-session");
+        refusal.header.put("error", why);
         send(client, refusal);
     }
 
-    private void carryOut(Socket client, JSONObject request) throws Exception {
+    static void carryOut(Socket client, JSONObject request, Handler handler) throws Exception {
         String command = request.optString("cmd");
         boolean probing = command.equals("ping") || (command.equals("access") && request.optBoolean("probe"));
         if (!probing) Session.touch();
@@ -108,7 +110,7 @@ final class Server implements Runnable {
         send(client, reply);
     }
 
-    private static void send(Socket client, Reply reply) throws Exception {
+    static void send(Socket client, Reply reply) throws Exception {
         reply.header.put("ok", !reply.header.has("error"));
         reply.header.put("bytes", reply.body.length);
         OutputStream output = client.getOutputStream();
@@ -118,7 +120,7 @@ final class Server implements Runnable {
     }
 
     /** The whole line has to come before the deadline, however slowly its bytes trickle in. */
-    private static String readLine(Socket client, long deadline, int limit) throws IOException {
+    static String readLine(Socket client, long deadline, int limit) throws IOException {
         InputStream input = client.getInputStream();
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];

@@ -191,20 +191,37 @@ never on a real phone.
 adb install .build/Vasistas.apk
 ```
 
-On the phone, open Vasistas and turn it on in *Accessibility*. Then, with USB
-debugging on and the phone connected:
+On the phone, open Vasistas and turn it on in *Accessibility*. Then connect it one
+of two ways, and run `vasistas start`.
+
+**Over Wi-Fi**, without a cable or USB debugging (newer than 0.3.0: build it from
+here). On the phone, choose **Connect over Wi-Fi**. On the Mac, pair it from the
+**Setup** page or with:
+
+```sh
+vasistas setup --android --wifi            # or add the address the phone shows
+```
+
+Both show the same six digits: say so on both. They would differ if someone on the
+network stood in between. From then on everything goes through TLS 1.3. The Mac
+only talks to the certificate it saw that day, whose key stays in the phone's
+keystore, and the phone only obeys that Mac. It listens on its Wi-Fi address
+alone, once a computer is paired, and **Forget** on the phone ends that. While it
+waits for a computer, no agent can touch it, so none can answer for you.
+
+**By cable**, with USB debugging on:
 
 ```sh
 vasistas setup --android
-vasistas start
 ```
 
-The app on the phone only listens to the phone itself, so the Mac comes in
-through adb. Only adb can hand it the key made for each session, and both ends
-prove they hold that key before a command is sent. **Stop access** works as on an
-iPhone. Closing an app, rotation and the voice assistant aren't there yet, and
-the Mac app has no Android page in **Setup**. Android shows a notice each time the
-clipboard is read. A locked phone refuses everything.
+There the app only listens to the phone itself, and the Mac comes in through adb.
+Only adb can hand it the key made for each session, and both ends prove they hold
+that key before a command is sent.
+
+**Stop access** works as on an iPhone, either way. Closing an app, rotation and the
+voice assistant aren't there yet. Android shows a notice each time the clipboard is
+read. A locked phone refuses everything.
 
 ## Command line
 

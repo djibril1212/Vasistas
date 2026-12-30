@@ -38,6 +38,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Vasistas finds and drives the Android phone you pair over Wi-Fi.</string>
+  <key>NSBonjourServices</key><array><string>_vasistas._tcp</string></array>
 </dict></plist>
 PLIST
 codesign --force --sign - "$app"

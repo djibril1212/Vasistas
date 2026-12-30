@@ -22,6 +22,9 @@ public final class SessionProvider extends ContentProvider {
             answer.putString("answer", "VASISTAS_NO_TOKEN");
         } else if (!PhoneService.running()) {
             answer.putString("answer", "VASISTAS_SERVICE_OFF");
+        } else if (Pairing.open()) {
+            // An agent could otherwise answer in the person's place.
+            answer.putString("answer", "VASISTAS_PAIRING");
         } else {
             Session.begin(token);
             answer.putString("answer", "VASISTAS_READY");

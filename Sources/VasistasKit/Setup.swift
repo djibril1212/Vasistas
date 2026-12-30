@@ -13,6 +13,13 @@ public enum Setup {
     public static func checks(store: Store = Store(), phone: Phone) -> [Check] {
         if let config = try? store.config(), config.isAndroid {
             let status = phone.status()
+            if config.team == WiFi.team {
+                return [
+                    Check(name: "Paired over Wi-Fi", ok: store.read(WiFi.Pairing.self, "wifi.json") != nil,
+                          fix: "Pair the phone again."),
+                    Check(name: "Phone access", ok: status == .ready, fix: status.explanation)
+                ]
+            }
             return [
                 Check(name: "adb", ok: Android.adb != nil, fix: "In Terminal: brew install android-platform-tools"),
                 Check(name: "Phone connected", ok: ((try? Android.devices()) ?? []).contains { $0.udid == config.device },

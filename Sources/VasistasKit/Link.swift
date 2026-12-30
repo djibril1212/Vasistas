@@ -14,6 +14,20 @@ enum Link {
 
     static func request(_ address: String, _ payload: [String: Any], timeout: Int = 60,
                         port: Int = port) throws -> ([String: Any], Data) {
+        var payload = payload
+        if let pin = payload.removeValue(forKey: "pin") as? String {
+            let link = try SecureLink(WiFi.endpoint(address), timeout: min(5, max(4, timeout))) { $0 == pin }
+            defer { link.close() }
+            try link.say(payload)
+            var received = Data()
+            while true {
+                if let reply = try parse(received) { return reply }
+                guard let more = link.hear(for: timeout) else {
+                    throw Failure("The phone stopped answering. Check the screen before retrying.")
+                }
+                received.append(more)
+            }
+        }
         var hints = addrinfo()
         hints.ai_socktype = SOCK_STREAM
         var found: UnsafeMutablePointer<addrinfo>?
@@ -55,7 +69,6 @@ enum Link {
             return count > 0
         }
 
-        var payload = payload
         if payload.removeValue(forKey: "handshake") != nil, let key = payload.removeValue(forKey: "token") as? String {
             let nonce = UUID().uuidString
             try say(["hello": nonce])

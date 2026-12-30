@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -13,6 +14,7 @@ import android.graphics.Rect;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Display;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -20,6 +22,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -31,6 +34,7 @@ import org.json.JSONObject;
 public final class PhoneService extends AccessibilityService {
     private static volatile PhoneService current;
     private Server server;
+    private Wifi wifi;
 
     static boolean running() { return current != null && current.server != null; }
 
@@ -40,6 +44,23 @@ public final class PhoneService extends AccessibilityService {
             current = this;
         } catch (IOException taken) {
             disableSelf();
+            return;
+        }
+        matchWifi(this);
+    }
+
+    /** Listens on the Wi-Fi only for a computer that was paired, or while one is being paired. */
+    static void matchWifi(Context context) {
+        PhoneService service = current;
+        if (service == null) return;
+        boolean wanted = Pairing.open() || Pairing.computer(context) != null;
+        if (wanted == (service.wifi != null)) return;
+        if (wanted) {
+            try { service.wifi = new Wifi(service, service::handle); }
+            catch (IOException | GeneralSecurityException unavailable) { Log.w("Vasistas", "No Wi-Fi", unavailable); }
+        } else {
+            service.wifi.close();
+            service.wifi = null;
         }
     }
 
@@ -48,6 +69,8 @@ public final class PhoneService extends AccessibilityService {
         Session.end();
         if (server != null) server.close();
         server = null;
+        if (wifi != null) wifi.close();
+        wifi = null;
         return false;
     }
 
@@ -94,6 +117,7 @@ public final class PhoneService extends AccessibilityService {
                     case "app_switcher": global(GLOBAL_ACTION_RECENTS); break;
                     case "notifications": global(GLOBAL_ACTION_NOTIFICATIONS); break;
                     case "control_center": global(GLOBAL_ACTION_QUICK_SETTINGS); break;
+                    case "spotlight": search(); break;
                     default: throw new Problem("Android has no such gesture.");
                 }
                 break;
@@ -232,6 +256,36 @@ public final class PhoneService extends AccessibilityService {
             gesture.addStroke(new GestureDescription.StrokeDescription(path, 0, 400));
         }
         perform(gesture.build());
+    }
+
+    /** Most home screens keep their search above the apps, a swipe up away. */
+    private void search() throws Exception {
+        global(GLOBAL_ACTION_HOME);
+        Thread.sleep(800);
+        // The person may have stopped access in between.
+        if (Session.blocked(this)) throw new Problem("stopped-on-phone");
+        Rect bounds = bounds();
+        Path up = new Path();
+        up.moveTo(bounds.width() / 2f, bounds.height() * 0.7f);
+        up.lineTo(bounds.width() / 2f, bounds.height() * 0.25f);
+        perform(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(up, 0, 250)).build());
+        for (int look = 0; look < 10; look++) {
+            Thread.sleep(200);
+            if (Session.blocked(this)) throw new Problem("stopped-on-phone");
+            AccessibilityNodeInfo field = editable(getRootInActiveWindow());
+            if (field != null && field.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+        }
+        throw new Problem("Search didn't open. Look at the screen before retrying.");
+    }
+
+    private static AccessibilityNodeInfo editable(AccessibilityNodeInfo node) {
+        if (node == null || !node.isVisibleToUser()) return null;
+        if (node.isEditable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo found = editable(node.getChild(i));
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private static float clamp(float value, int limit) { return Math.max(1, Math.min(value, limit - 2)); }

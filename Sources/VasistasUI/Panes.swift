@@ -164,6 +164,7 @@ struct SetupView: View {
                     }
                 }
             }
+            AndroidSection(model: model, problem: $problem) { Task { await refresh() } }
             Section {} footer: {
                 HStack {
                     RunnerButton(model: model)
@@ -226,6 +227,101 @@ struct SetupView: View {
                 model.retry()
             } catch { problem = error.localizedDescription }
             await refresh()
+        }
+    }
+}
+
+/// Pairs an Android phone that waits for a computer on the same Wi-Fi.
+private struct AndroidSection: View {
+    @ObservedObject var model: AppModel
+    @Binding var problem: String?
+    let paired: () -> Void
+    @State private var phones: [String] = []
+    @State private var address = ""
+    @State private var pairing = false
+    @State private var code: String?
+    @State private var answer: ((Bool) -> Void)?
+
+    var body: some View {
+        Section {
+            ForEach(phones, id: \.self) { phone in
+                LabeledContent {
+                    Button("Pair…") { pair(phone, isAddress: false) }.disabled(pairing)
+                } label: {
+                    Label(phone, systemImage: "wifi")
+                }
+            }
+            LabeledContent {
+                HStack {
+                    TextField("Address", text: $address, prompt: Text("e.g. 192.168.1.20"))
+                        .labelsHidden()
+                        .frame(width: 150)
+                        .onSubmit(pairTyped)
+                    Button("Pair…", action: pairTyped).disabled(pairing || address.isEmpty)
+                }
+            } label: {
+                Text(phones.isEmpty ? "Address shown on the phone" : "Another phone")
+            }
+        } header: {
+            HStack {
+                Text("Android over Wi-Fi (early)")
+                if pairing { ProgressView().controlSize(.mini) }
+            }
+        } footer: {
+            Text("In Vasistas on the phone, choose Connect over Wi-Fi. It then shows up here.")
+                .foregroundStyle(.secondary)
+        }
+        .task {
+            // A copy without a phone behind it only draws pictures.
+            guard model.runner != nil else { return }
+            while !Task.isCancelled {
+                phones = await Task.detached { WiFi.nearby() }.value
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        .alert(code.map { "\($0.prefix(3)) \($0.suffix(3))" } ?? "", isPresented: Binding(get: { code != nil }, set: { if !$0 { code = nil } })) {
+            Button("It’s the Same") { reply(true) }
+            Button("No", role: .cancel) { reply(false) }
+        } message: {
+            Text("Does the phone show the same code? Answer on both. If they differ, someone else may be trying to connect.")
+        }
+    }
+
+    private func reply(_ same: Bool) {
+        answer?(same)
+        answer = nil
+        code = nil
+    }
+
+    private func pairTyped() {
+        let typed = address.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty, !pairing { pair(typed, isAddress: true) }
+    }
+
+    private func pair(_ target: String, isAddress: Bool) {
+        pairing = true
+        let store = model.store
+        Task {
+            do {
+                try await Task.detached {
+                    try WiFi.pair(target, isAddress: isAddress, store: store) { digits in
+                        let answered = DispatchSemaphore(value: 0)
+                        final class Answer: @unchecked Sendable { var same = false }
+                        let result = Answer()
+                        DispatchQueue.main.async {
+                            answer = { result.same = $0; answered.signal() }
+                            code = digits
+                        }
+                        // The phone gives up after a minute as well.
+                        if answered.wait(timeout: .now() + 60) == .timedOut { DispatchQueue.main.async { reply(false) } }
+                        return result.same
+                    }
+                }.value
+                model.notify("Paired. Choose Start Runner to begin.")
+                model.retry()
+            } catch { problem = error.localizedDescription }
+            pairing = false
+            paired()
         }
     }
 }

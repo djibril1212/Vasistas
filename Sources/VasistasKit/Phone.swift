@@ -127,7 +127,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         if store.runnerStopped { return .stopped }
         guard store.currentSession == session else { return .offline }
         switch reply["error"] as? String {
-        case Android.noSession: return .offline
+        case Android.noSession, "not-paired": return .offline
         case "stopped-on-phone": return .blocked
         case "Unknown command.": return .incompatible
         case nil where reply["ok"] as? Bool == true: return .ready
@@ -149,8 +149,10 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     }
 
     private func launch() throws {
-        if isRunning { return }
         let config = try store.config()
+        // Beginning again costs nothing there, and saves waiting twice for a phone that is away.
+        if config.team == WiFi.team { return try launchWiFi(config) }
+        if isRunning { return }
         if config.isAndroid { return try launchAndroid(config) }
         let sources = try store.runnerSources(config)
         let project = sources.appendingPathComponent("VasistasRunner.xcodeproj").path
@@ -205,7 +207,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         throw Failure("The runner didn't answer in time. Unlock the iPhone and look at ~/.vasistas/runner.log.")
     }
 
-    private static func newKey() throws -> String {
+    static func newKey() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             throw Failure("Couldn't create a session key.")
@@ -217,6 +219,17 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         let session = Session(token: try Self.newKey(), address: "127.0.0.1", device: config.device, team: config.team)
         try Android.connect(config.device, token: session.token)
         guard try publishIfReady(session) else { throw Failure("The phone didn't answer. Unlock it, then try again.") }
+        log("Ready.")
+    }
+
+    private func launchWiFi(_ config: Config) throws {
+        let session = try WiFi.session(config, store: store)
+        let reply: [String: Any]
+        do { reply = try request(session.address ?? "", session.sign(["cmd": "begin"]), 10).0 } catch is Link.Unreachable {
+            throw Failure("Couldn't reach the phone. Unlock it and check that it is on the same Wi-Fi, with Vasistas on in Accessibility.")
+        }
+        if let error = reply["error"] as? String { throw Failure(WiFi.explain(error)) }
+        try store.write(session, "session.json")
         log("Ready.")
     }
 
@@ -255,7 +268,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             do {
                 confirmed = try session.team == Android.team ? Android.end(session.device ?? "")
                     : request(address, session.sign(["cmd": "stop"]), 10).0["ok"] as? Bool == true
-            } catch let error as Link.Unreachable where error.refused {
+            } catch let error as Link.Unreachable where error.refused && session.team != WiFi.team {
                 confirmed = true // Nothing listens: there is no session left to stop.
             } catch {
                 confirmed = false
@@ -306,6 +319,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         guard reply.0["ok"] as? Bool == true else {
             let error = reply.0["error"] as? String ?? "The iPhone refused the command."
             if error == "stopped-on-phone" { throw Paused(onPhone: true) }
+            if reply.2.team == WiFi.team, WiFi.explain(error) != error { throw Failure(WiFi.explain(error)) }
             if error == "Unknown command." {
                 throw Failure("The runner on the iPhone is older than this Mac. Run `vasistas stop`, then `vasistas start`.")
             }
@@ -358,7 +372,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     /// Android has a button of its own for most of these. On an iPhone, the runner looks at what
     /// the two gestures that easily miss have opened.
     public func perform(_ gesture: SystemGesture) throws -> Bool {
-        guard isAndroid ? gesture != .spotlight : gesture == .spotlight || gesture == .appSwitcher else { return false }
+        guard isAndroid || gesture == .spotlight || gesture == .appSwitcher else { return false }
         try send(["cmd": "gesture", "name": gesture.rawValue])
         return true
     }

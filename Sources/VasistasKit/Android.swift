@@ -69,11 +69,12 @@ public enum Android {
         if answer.contains("VASISTAS_SERVICE_OFF") {
             throw Failure("On the phone, open Vasistas and turn it on in Accessibility, then try again.")
         }
+        if answer.contains("VASISTAS_PAIRING") { throw Failure(WiFi.explain("pairing")) }
         guard answer.contains("VASISTAS_READY") else { throw Failure("Vasistas on the phone didn't answer. Open it, then try again.") }
         try run(["forward", "tcp:\(Link.port)", "tcp:\(Link.port)"], on: device)
     }
 }
 
 extension Config {
-    var isAndroid: Bool { team == Android.team }
+    var isAndroid: Bool { team == Android.team || team == WiFi.team }
 }

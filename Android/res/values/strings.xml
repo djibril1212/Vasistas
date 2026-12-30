@@ -13,4 +13,13 @@
     <string name="blocked_detail">Your computer cannot see or control this phone. The block stays in place across sessions.</string>
     <string name="stop">Stop access</string>
     <string name="allow">Allow again</string>
+    <string name="pair">Connect over Wi-Fi</string>
+    <string name="forget">Forget %1$s</string>
+    <string name="pairing_title">Waiting for your computer.</string>
+    <string name="pairing_detail">On the Mac, open Vasistas, then Setup, and choose this phone. Both must be on the same Wi-Fi.\n\n%1$s</string>
+    <string name="pairing_offline">This phone isn’t on a Wi-Fi network. Join the same one as your computer.</string>
+    <string name="cancel">Cancel</string>
+    <string name="compare_detail">Does “%1$s” show the same code? If not, choose No: someone else may be trying to connect.</string>
+    <string name="same">It’s the same</string>
+    <string name="different">No</string>
 </resources>
