@@ -51,6 +51,9 @@ agent doesn't have to ask.
   the toolbar and the menu bar. Press **⌘O** to search installed apps by name
   or bundle identifier. Choose a result with the arrow keys and press Return
   to open it. The list is discarded when the picker closes.
+- **Find on iPhone** (⌘F) highlights named controls in a still copy of the
+  mirror. Search stays on your Mac. Move between results with ↑ and ↓,
+  refresh with ⌘R and close with Escape. Selecting a result never taps it.
 - **Activity**: what your agents did.
 - **Agents**: connect Open Code, Claude Code or Codex in one click.
 - **Setup**: what is missing, and a button to set up your iPhone.

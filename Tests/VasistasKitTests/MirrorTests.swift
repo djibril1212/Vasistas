@@ -51,6 +51,47 @@ final class MirrorTests: XCTestCase {
         XCTAssertFalse(model.showingApps)
     }
 
+    @MainActor func testFindReadsAfterPendingKeysAndKeepsTheSearchOnTheMac() async throws {
+        let typed = expectation(description: "Previous typing delivered")
+        let read = expectation(description: "Read visible names")
+        let filtered = expectation(description: "Matched on Mac")
+        let item = Element(kind: "button", label: "Général", value: "", x: 10, y: 20, width: 10, height: 5)
+        let data = try JSONEncoder().encode(Controls(elements: [item], keyboard: false))
+        let model = mirror { _, payload, _ in
+            switch payload["cmd"] as? String {
+            case "type":
+                XCTAssertEqual(payload["text"] as? String, "before")
+                typed.fulfill()
+            case "elements": read.fulfill()
+            default: XCTFail("Find must not act on the phone")
+            }
+            return (["ok": true], data)
+        }
+        model.key("before")
+        model.showingFind = true
+        model.key("general")
+        model.readControls { result in
+            XCTAssertEqual(try? Inspection(query: "general").matches(in: result.get()), [item])
+            filtered.fulfill()
+        }
+        await fulfillment(of: [typed, read, filtered], timeout: 2, enforceOrder: true)
+        model.leaveMirror()
+        XCTAssertFalse(model.showingFind)
+    }
+
+    @MainActor func testBlockingThePhoneDismissesSearchAndClearsTheMirror() async {
+        let model = mirror { _, payload, _ in
+            XCTAssertEqual(payload["cmd"] as? String, "elements")
+            return (["error": "stopped-on-phone", "ok": false], Data())
+        }
+        model.showingFind = true
+        model.readControls { _ in XCTFail("A blocked phone must not return a snapshot") }
+        for _ in 0..<100 where model.showingFind { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(model.showingFind)
+        XCTAssertNil(model.state.image)
+        XCTAssertEqual(model.state.connection, .blocked)
+    }
+
     @MainActor func testBufferedKeysLeaveBeforeNextTap() async {
         let typed = expectation(description: "Typed")
         let tapped = expectation(description: "Tapped")

@@ -40,6 +40,7 @@ public struct PhoneFrame<Gestures: Gesture>: View {
     let working: Bool
     let dimmed: Bool
     let animated: Bool
+    var highlight: CGRect? = nil
     let gesture: (CGFloat) -> Gestures
 
     public var body: some View {
@@ -62,6 +63,16 @@ public struct PhoneFrame<Gestures: Gesture>: View {
                             .gesture(gesture(scale))
                     } else {
                         Mark(size: screen.width * 0.22).opacity(0.9)
+                    }
+                    if let highlight {
+                        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        shape.fill(Theme.spectrum[0].opacity(0.20))
+                            .overlay(shape.strokeBorder(.black.opacity(0.7), lineWidth: 4))
+                            .overlay(shape.strokeBorder(Theme.spectrum[0], lineWidth: 2))
+                            .frame(width: max(14, highlight.width * scale + 6),
+                                   height: max(14, highlight.height * scale + 6))
+                            .position(x: highlight.midX * scale, y: highlight.midY * scale)
+                            .allowsHitTesting(false)
                     }
                     ForEach(ripples) { ripple in
                         RippleView(byAgent: ripple.byAgent, animated: animated)

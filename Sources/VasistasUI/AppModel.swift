@@ -57,6 +57,8 @@ public struct PhoneState {
 public final class AppModel: ObservableObject {
     @Published public var state = PhoneState()
     @Published var showingApps = false
+    @Published var showingFind = false
+    var showingSheet: Bool { showingApps || showingFind }
     public let store: Store
     let phone: any PhoneControl & Sendable
     /// The real runner, absent when the app is drawn with a pretend phone.
@@ -149,6 +151,7 @@ public final class AppModel: ObservableObject {
 
     private func disconnect(_ connection: PhoneState.Connection) {
         if showingApps { showingApps = false }
+        if showingFind { showingFind = false }
         inputGeneration += 1
         pendingKeys?.cancel()
         pendingKeys = nil
@@ -213,7 +216,7 @@ public final class AppModel: ObservableObject {
 
     /// Keys pressed while the previous ones are on their way leave together.
     public func key(_ characters: String) {
-        guard canControl else { return }
+        guard canControl, !showingSheet else { return }
         typed += characters
         guard pendingKeys == nil else { return }
         pendingKeys = Task {
@@ -229,6 +232,15 @@ public final class AppModel: ObservableObject {
         typed = ""
         guard !text.isEmpty else { return }
         enqueue({ try $0.type(text) }) { _, _ in }
+    }
+
+    /// Read after any input already sent from the mirror. Filtering happens on the Mac.
+    func readControls(_ complete: @escaping (Result<Controls, Error>) -> Void) {
+        guard canControl, showingFind else { return }
+        flushKeys()
+        enqueue({ try $0.elements() }, onFailure: { complete(.failure($0)) }) { model, controls in
+            if model.showingFind { complete(.success(controls)) }
+        }
     }
 
     public func fetchClipboard() {
@@ -308,6 +320,7 @@ public final class AppModel: ObservableObject {
     // Wait for earlier input without blocking the main thread. A stopped
     // session invalidates both queued work and results still in flight.
     private func enqueue<T: Sendable>(_ action: @escaping @Sendable (any PhoneControl) throws -> T,
+                                      onFailure: ((Error) -> Void)? = nil,
                                       then complete: @escaping (AppModel, T) -> Void) {
         let previous = lastAction
         let generation = inputGeneration
@@ -322,6 +335,7 @@ public final class AppModel: ObservableObject {
             case .failure(let error):
                 if error is RunnerStopped { self.disconnect(.stopped) }
                 else if (error as? Paused)?.onPhone == true { self.disconnect(.blocked) }
+                else if let onFailure { onFailure(error) }
                 else { self.notify(error.localizedDescription) }
             }
         }

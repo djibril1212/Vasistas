@@ -74,8 +74,13 @@ private struct PhoneCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open iPhone App…") { model.showingApps = true }
                 .keyboardShortcut("o")
-                .disabled(!model.canControl || model.showingApps)
+                .disabled(!model.canControl || model.showingSheet)
             Button("Save Screenshot…", action: model.saveScreenshot).keyboardShortcut("s").disabled(!model.canControl)
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Find on iPhone…") { model.showingFind = true }
+                .keyboardShortcut("f")
+                .disabled(!model.canControl || model.showingSheet)
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
@@ -106,7 +111,7 @@ private struct PhoneCommands: Commands {
                     .keyboardShortcut("v", modifiers: [.command, .option])
                 Button("Copy iPhone Clipboard to Mac", action: model.fetchClipboard)
                     .keyboardShortcut("c", modifiers: [.command, .option])
-            }.disabled(!model.canControl)
+            }.disabled(!model.canControl || model.showingSheet)
         }
         CommandMenu("Agents") {
             Button(model.state.paused ? "Allow Agents" : "Pause Agents") { [paused = model.state.paused] in model.setPaused(!paused) }

@@ -36,6 +36,9 @@ struct PhoneView: View {
         .sheet(isPresented: $model.showingApps, onDismiss: { focused = true }) {
             AppPicker(model: model)
         }
+        .sheet(isPresented: $model.showingFind, onDismiss: { focused = true }) {
+            FindControls(model: model)
+        }
         .inspector(isPresented: $inspector) {
             Inspector(model: model).inspectorColumnWidth(min: 240, ideal: 280, max: 360)
         }
@@ -83,6 +86,8 @@ struct PhoneView: View {
                     .help("App Switcher (⌃⌘H)")
                 Button { model.showingApps = true } label: { Label("Open App", systemImage: "square.grid.2x2") }
                     .help("Open an iPhone app (⌘O)")
+                Button { model.showingFind = true } label: { Label("Find on iPhone", systemImage: "magnifyingglass") }
+                    .help("Find on the current iPhone screen (⌘F)")
                 Button(action: model.rotate) { Label("Rotate", systemImage: "rotate.right") }
                     .help("Turn the iPhone (⌘→)")
                 Menu {
@@ -90,7 +95,7 @@ struct PhoneView: View {
                     Button("Copy iPhone Clipboard to Mac", action: model.fetchClipboard)
                 } label: { Label("Clipboard", systemImage: "doc.on.clipboard") }
                     .help("Move text between the Mac and the iPhone")
-            }.disabled(!model.canControl)
+            }.disabled(!model.canControl || model.showingSheet)
             Button { [paused = state.paused] in model.setPaused(!paused) } label: {
                 Label(state.paused ? "Allow Agents" : "Pause Agents",
                       systemImage: state.paused ? "play.fill" : "pause.fill")
@@ -102,7 +107,7 @@ struct PhoneView: View {
     }
 
     private func type(_ press: KeyPress) -> KeyPress.Result {
-        guard model.canControl, !model.showingApps, press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+        guard model.canControl, !model.showingSheet, press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
         switch press.key {
         case .return: model.key("\n")
         case .delete: model.key("\u{8}")
