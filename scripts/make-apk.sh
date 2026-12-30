@@ -23,7 +23,7 @@ sips -Z 432 "$work/Icon.png" --out "$work/res/mipmap-xxxhdpi/art.png" >/dev/null
 
 "$tools/aapt2" compile --dir "$work/res" -o "$work/res.zip"
 "$tools/aapt2" link -I "$platform" --manifest Android/AndroidManifest.xml --java "$work" \
-    --min-sdk-version 30 --target-sdk-version 34 --version-code 1 --version-name 0.1 \
+    --min-sdk-version 30 --target-sdk-version 34 --version-code 2 --version-name 0.4.0 \
     -o "$work/base.apk" "$work/res.zip"
 # d8 stumbles on the unnamed parameters recent compilers record, so have them all named.
 javac -parameters -Xlint:-options -source 11 -target 11 -classpath "$platform" -d "$work/classes" \

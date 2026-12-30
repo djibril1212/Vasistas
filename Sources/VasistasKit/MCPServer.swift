@@ -36,7 +36,7 @@ public struct MCPServer {
             return result([
                 "protocolVersion": parameters["protocolVersion"] as? String ?? "2025-06-18",
                 "capabilities": ["tools": [String: Any]()],
-                "serverInfo": ["name": "vasistas", "version": "0.3.0"],
+                "serverInfo": ["name": "vasistas", "version": "0.4.0"],
                 "instructions": Self.instructions(autonomous: store.autonomous)
             ])
         case "ping": return result([String: Any]())

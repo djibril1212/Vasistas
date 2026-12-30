@@ -116,7 +116,7 @@ buttons have not been tried at all. Reports are welcome.
 
 ## Install
 
-**[Download Vasistas 0.3.0](https://github.com/djibril1212/Vasistas/releases/tag/v0.3.0)**,
+**[Download Vasistas 0.4.0](https://github.com/djibril1212/Vasistas/releases/tag/v0.4.0)**,
 an early release: `Vasistas.dmg` for the Mac, `Vasistas.apk` for Android. Drag
 the Mac app onto Applications, then allow it in *System Settings → Privacy &
 Security → Open Anyway*, since it isn't notarized by Apple. Do steps 1 and 2
@@ -194,9 +194,8 @@ adb install .build/Vasistas.apk
 On the phone, open Vasistas and turn it on in *Accessibility*. Then connect it one
 of two ways, and run `vasistas start`.
 
-**Over Wi-Fi**, without a cable or USB debugging (newer than 0.3.0: build it from
-here). On the phone, choose **Connect over Wi-Fi**. On the Mac, pair it from the
-**Setup** page or with:
+**Over Wi-Fi**, without a cable or USB debugging. On the phone, choose **Connect
+over Wi-Fi**. On the Mac, pair it from the **Setup** page or with:
 
 ```sh
 vasistas setup --android --wifi            # or add the address the phone shows
