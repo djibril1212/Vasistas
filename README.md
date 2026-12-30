@@ -194,7 +194,8 @@ vasistas start
 ```
 
 The app on the phone only listens to the phone itself, so the Mac comes in
-through adb with a key made for each session. **Stop access** works as on an
+through adb. Only adb can hand it the key made for each session, and both ends
+prove they hold that key before a command is sent. **Stop access** works as on an
 iPhone. Closing an app, rotation and the voice assistant aren't there yet, and
 the Mac app has no Android page in **Setup**. Android shows a notice each time the
 clipboard is read. A locked phone refuses everything.
@@ -234,6 +235,8 @@ ignoring case and accents. Partial labels and field values cannot trigger the ta
 The MCP action still returns the screen afterwards.
 
 Vasistas allows up to two seconds for local text recognition per image.
+macOS prepares its accurate model once for each new version of Vasistas, which
+can take a minute. A separate process does it while the fast mode reads.
 If the accurate model stalls, it tries Vision’s fast mode within that time.
 If neither can read the image, the screen report marks the missing text.
 Text taps, list reading and searches that depend on the image stop there.

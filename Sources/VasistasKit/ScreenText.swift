@@ -53,7 +53,12 @@ public enum ScreenText {
     private static let fastWorker = RecognitionWorker()
 
     public static func words(in screen: Screen, timeout: TimeInterval = recognitionTimeout) throws -> [Word] {
-        try read(timeout: timeout) {
+        guard TextModel.isReady else {
+            // Side by side in one process, the two models would wait for each other.
+            TextModel.prepareElsewhere()
+            return try fastWorker.run(timeout: timeout) { try recognize(screen, level: .fast) }
+        }
+        return try read(timeout: timeout) {
             try accurateWorker.run(timeout: $0) { try recognize(screen, level: .accurate) }
         } fallback: {
             try fastWorker.run(timeout: $0) { try recognize(screen, level: .fast) }

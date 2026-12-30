@@ -81,6 +81,7 @@ enum CLI {
         }
 
         switch arguments.first {
+        case "prepare-text": try TextModel.prepare() // Started by Vasistas itself.
         case "setup": try setup(rest, store)
         case "start": try phone.start()
         case "stop": try phone.stop(); print("Runner stopped.")
