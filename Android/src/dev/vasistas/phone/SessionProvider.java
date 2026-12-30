@@ -15,7 +15,10 @@ public final class SessionProvider extends ContentProvider {
         if (caller != Process.SHELL_UID && caller != Process.ROOT_UID) throw new SecurityException("Only adb may do this.");
         String token = extras == null ? null : extras.getString("token");
         Bundle answer = new Bundle();
-        if (!"begin".equals(method) || token == null || token.length() < 32) {
+        if ("end".equals(method)) {
+            Session.end();
+            answer.putString("answer", "VASISTAS_ENDED");
+        } else if (!"begin".equals(method) || token == null || token.length() < 32) {
             answer.putString("answer", "VASISTAS_NO_TOKEN");
         } else if (!PhoneService.running()) {
             answer.putString("answer", "VASISTAS_SERVICE_OFF");

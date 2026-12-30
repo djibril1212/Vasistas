@@ -6,7 +6,11 @@ enum Link {
 
     /// Nothing was sent. `refused` means the other end answered and nothing listens there,
     /// unlike a phone that is away, asleep or behind a broken tunnel.
-    struct Unreachable: Error { var refused = false }
+    /// `ended` means an Android phone is there but no longer has this session, as far as can be told.
+    struct Unreachable: Error {
+        var refused = false
+        var ended = false
+    }
 
     static func request(_ address: String, _ payload: [String: Any], timeout: Int = 60,
                         port: Int = port) throws -> ([String: Any], Data) {
@@ -57,14 +61,16 @@ enum Link {
             try say(["hello": nonce])
             // The command hasn't left yet, so a phone that isn't there is only unreachable.
             while !received.contains(0x0A) { 
-                guard received.count < 4096, hear() else { throw Unreachable(refused: hungUp) }
+                guard received.count < 4096, hear() else { throw Unreachable(ended: hungUp) }
             }
             guard let reply = try? JSONSerialization.jsonObject(with: received.prefix { $0 != 0x0A }) as? [String: Any],
-                  reply["proof"] as? String == Android.proof(key, "phone:" + nonce),
-                  let theirs = reply["nonce"] as? String else { throw Unreachable(refused: true) }
+                  let theirs = reply["nonce"] as? String,
+                  theirs.count == 32, theirs.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+                  reply["proof"] as? String == Android.proof(key, "phone:\(nonce):\(theirs)")
+            else { throw Unreachable(ended: true) }
             received = Data()
             let body = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
-            try say(["body": body, "proof": Android.proof(key, "computer:" + theirs + ":" + body)])
+            try say(["body": body, "proof": Android.proof(key, "computer:\(nonce):\(theirs):\(body)")])
         } else {
             try say(payload)
         }

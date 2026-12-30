@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.math.BigInteger;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -68,16 +67,21 @@ final class Server implements Runnable {
         String hello = new JSONObject(readLine(client, deadline, 1024)).getString("hello");
         byte[] random = new byte[16];
         new SecureRandom().nextBytes(random);
-        String nonce = new BigInteger(1, random).toString(16);
-        String proof = Session.prove("phone:" + hello);
+        StringBuilder hex = new StringBuilder();
+        for (byte b : random) hex.append(String.format("%02x", b));
+        String nonce = hex.toString();
+        String proof = Session.prove("phone:" + hello + ":" + nonce);
         if (proof == null) { refuse(client); return; }
         client.getOutputStream().write((new JSONObject().put("proof", proof).put("nonce", nonce) + "\n").getBytes(StandardCharsets.UTF_8));
 
         JSONObject envelope = new JSONObject(readLine(client, deadline, 262_144));
         String body = envelope.getString("body");
-        if (!Session.accepts(envelope.optString("proof"), "computer:" + nonce + ":" + body)) { refuse(client); return; }
-        // One command at a time.
-        synchronized (handler) { carryOut(client, new JSONObject(body)); }
+        String signed = "computer:" + hello + ":" + nonce + ":" + body;
+        // One command at a time. The key is checked when its turn comes: the session may have ended meanwhile.
+        synchronized (handler) {
+            if (Session.accepts(envelope.optString("proof"), signed)) carryOut(client, new JSONObject(body));
+            else refuse(client);
+        }
     }
 
     /** Lets the computer begin a new session: the key goes with the app's process. */

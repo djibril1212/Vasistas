@@ -48,14 +48,24 @@ public enum Android {
             .map { String(format: "%02x", $0) }.joined()
     }
 
+    // Through standard input: other programs on the Mac can read command lines.
+    private static func call(_ method: String, on device: String) throws -> String {
+        try run(["shell"], on: device, input: "content call --uri content://\(package).session --method \(method)\n")
+    }
+
+    /// Asked through adb too, so that nothing else can pretend the session is over.
+    static func end(_ device: String) throws -> Bool {
+        let ended = try call("end", on: device).contains("VASISTAS_ENDED")
+        _ = try? run(["forward", "--remove", "tcp:\(Link.port)"], on: device)
+        return ended
+    }
+
     /// Hands the phone the key of a new session and opens the way to it. adb is the only one the app listens to.
     static func connect(_ device: String, token: String) throws {
         guard try run(["shell", "pm", "path", package], on: device).contains("package:") else {
             throw Failure("Vasistas isn't on this phone yet. Install Vasistas.apk, then try again.")
         }
-        // Through standard input: other programs on the Mac can read command lines.
-        let answer = try run(["shell"], on: device, input: "content call --uri content://\(package).session "
-                             + "--method begin --extra token:s:\(token)\n")
+        let answer = try call("begin --extra token:s:\(token)", on: device)
         if answer.contains("VASISTAS_SERVICE_OFF") {
             throw Failure("On the phone, open Vasistas and turn it on in Accessibility, then try again.")
         }

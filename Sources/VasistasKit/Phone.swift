@@ -117,7 +117,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         do {
             try beforeSending()
             reply = try request(address, session.sign(["cmd": "access", "probe": true]), 2).0
-        } catch let error as Link.Unreachable where error.refused {
+        } catch let error as Link.Unreachable where error.refused || error.ended {
             // The session ended by itself, after 30 idle minutes for instance.
             return store.runnerStopped ? .stopped : .offline
         } catch {
@@ -253,7 +253,8 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             guard let session = store.read(Session.self, "session.json"), let address = session.address else { return }
             let confirmed: Bool
             do {
-                confirmed = try request(address, session.sign(["cmd": "stop"]), 10).0["ok"] as? Bool == true
+                confirmed = try session.team == Android.team ? Android.end(session.device ?? "")
+                    : request(address, session.sign(["cmd": "stop"]), 10).0["ok"] as? Bool == true
             } catch let error as Link.Unreachable where error.refused {
                 confirmed = true // Nothing listens: there is no session left to stop.
             } catch {
