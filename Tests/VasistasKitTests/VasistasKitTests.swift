@@ -6,6 +6,7 @@ import XCTest
 private final class FakePhone: PhoneControl {
     var calls: [String] = []
     var onLookup: () -> Void = {}
+    func status() -> RunnerStatus { calls.append("status"); return .ready }
     var captures: [Data] = []
     var captured = 0
     func screen() throws -> Screen {
@@ -90,8 +91,20 @@ final class VasistasKitTests: XCTestCase {
         XCTAssertNil(server.handle(["method": "notifications/initialized"]))
         let list = try XCTUnwrap(server.handle(["id": 2, "method": "tools/list"]))
         let tools = try XCTUnwrap((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        XCTAssertEqual(tools.count, 19)
+        XCTAssertEqual(tools.count, 20)
         XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: list))
+    }
+
+    func testStatusNeedsNoImageOrHistoryAndHonorsBothMacSwitches() throws {
+        XCTAssertTrue(try call("phone_status").text.hasPrefix("ready"))
+        try store.setPaused(true)
+        XCTAssertTrue(try call("phone_status").text.hasPrefix("paused"))
+        try store.setPaused(false)
+        try store.setRunnerStopped(true)
+        XCTAssertTrue(try call("phone_status").text.hasPrefix("stopped"))
+        XCTAssertEqual(phone.calls, ["status"])
+        XCTAssertEqual(phone.captured, 0)
+        XCTAssertTrue(store.activities().isEmpty)
     }
 
     func testActionsReachThePhone() throws {

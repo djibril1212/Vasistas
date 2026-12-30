@@ -20,8 +20,26 @@ public enum Orientation: String, CaseIterable {
     case portrait, landscape, landscapeRight = "landscape_right"
 }
 
+/// Health of the selected runner. The Mac's separate agent pause lives in Store.
+public enum RunnerStatus: String, Sendable {
+    case unconfigured, offline, stopped, blocked, ready, unreachable, incompatible
+
+    public var explanation: String {
+        switch self {
+        case .unconfigured: return "Choose an iPhone in Setup or run `vasistas setup`."
+        case .offline: return "No session is running. The next phone request can start one."
+        case .stopped: return "The Mac stopped automatic connections. Start Runner on the Mac to reconnect."
+        case .blocked: return "Access is blocked on the iPhone. Only the person holding it can allow access there."
+        case .ready: return "The runner answers and allows access."
+        case .unreachable: return "The last session did not answer. Check the connection and unlock the iPhone."
+        case .incompatible: return "Update the runner with `vasistas stop` followed by `vasistas start`."
+        }
+    }
+}
+
 /// What an agent or the app can do with a phone.
 public protocol PhoneControl {
+    func status() -> RunnerStatus
     func screen() throws -> Screen
     func elements() throws -> Controls
     func tap(x: Double, y: Double, hold: Double, double: Bool) throws
@@ -47,6 +65,8 @@ public protocol PhoneControl {
 }
 
 extension PhoneControl {
+    public func status() -> RunnerStatus { .offline }
+
     public func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double = 0,
                       duration: Double = 0) throws {
         try swipe(x1: x1, y1: y1, x2: x2, y2: y2, hold: hold, duration: duration, linger: 0)
@@ -80,6 +100,32 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     public var isRunning: Bool {
         guard let session = store.currentSession else { return false }
         return responds(session)
+    }
+
+    /// Ask an existing runner for access without starting it or reading the screen.
+    /// A ping alone succeeds even after Stop access on the iPhone.
+    public func status() -> RunnerStatus {
+        if store.runnerStopped { return .stopped }
+        guard let session = store.currentSession, let address = session.address,
+              !address.isEmpty, !session.token.isEmpty else {
+            return (try? store.config()) == nil ? .unconfigured : .offline
+        }
+        let reply: [String: Any]
+        do {
+            try beforeSending()
+            reply = try request(address, ["cmd": "access", "probe": true, "token": session.token], 2).0
+        } catch {
+            return store.runnerStopped ? .stopped : .unreachable
+        }
+        // A stop or a new connection can win the race with a slow probe.
+        if store.runnerStopped { return .stopped }
+        guard store.currentSession == session else { return .offline }
+        switch reply["error"] as? String {
+        case "stopped-on-phone": return .blocked
+        case "Unknown command.": return .incompatible
+        case nil where reply["ok"] as? Bool == true: return .ready
+        default: return .unreachable
+        }
     }
 
     private func responds(_ session: Session) -> Bool {

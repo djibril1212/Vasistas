@@ -16,7 +16,7 @@ enum Link {
         guard descriptor >= 0 else { throw Unreachable() }
         defer { close(descriptor) }
         var limit = timeval(tv_sec: timeout, tv_usec: 0)
-        var connectLimit: Int32 = 5
+        var connectLimit: Int32 = Int32(min(5, timeout))
         var on: Int32 = 1
         setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))

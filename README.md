@@ -19,6 +19,7 @@ A *vasistas* is the little window in a door you peek through.
 
 | Tool | What the agent can do |
 | --- | --- |
+| `phone_status` | Check whether the session is ready, stopped or blocked without reading the screen or starting a session |
 | `phone_screen` | Get a screenshot, the named buttons, icons and fields, and other text, with positions |
 | `phone_tap`, `phone_swipe`, `phone_pinch` | Tap, long press, double tap, drag, zoom with two fingers |
 | `phone_type` | Type into a field, empty it first, erase characters |
@@ -160,7 +161,7 @@ reconnection for the mirror and agents. Choose **Start Runner** or run
 ## Command line
 
 ```
-vasistas setup | doctor
+vasistas setup | doctor | status [--json]
 vasistas start | stop | view | mcp | pause | resume | history [clear]
 vasistas autonomy [ask | full]
 vasistas screen [file.jpg] | read
@@ -170,6 +171,11 @@ vasistas back | home | apps | open BUNDLE | close BUNDLE | url LINK
 vasistas gesture NAME | pinch in|out | rotate WAY | press BUTTON | siri TEXT
 vasistas clipboard [TEXT]
 ```
+
+Use `vasistas status --json` in scripts. It reports the runner state and the
+Mac’s agent pause separately, for example `{"agentsPaused":false,"runner":"ready"}`.
+Checking status never starts a session or extends its idle timeout with the
+current runner. A ready runner does not guarantee that the phone is unlocked.
 
 ## Limits
 

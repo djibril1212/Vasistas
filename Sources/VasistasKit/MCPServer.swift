@@ -67,6 +67,14 @@ public struct MCPServer {
 
     private func call(_ name: String, _ arguments: [String: Any],
                       sent: ((x: Double, y: Double)?) -> Void) throws -> [[String: Any]] {
+        // A paused agent may learn why it cannot act, without contacting the phone.
+        if name == "phone_status" {
+            let paused = [Self.text("paused — Agents are paused on the Mac. Wait for the user to resume access.")]
+            if store.paused { return paused }
+            let status = store.runnerStopped ? RunnerStatus.stopped : phone.status()
+            if store.paused { return paused }
+            return [Self.text("\(status.rawValue) — \(status.explanation)")]
+        }
         try store.requireActive()
         // Foundation bridges JSON booleans to NSNumber and numeric 0/1 to Bool.
         // Only a missing argument may fall back to a tool's default.

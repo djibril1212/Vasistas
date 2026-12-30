@@ -14,6 +14,7 @@ public enum Setup {
         let tools = (try? Shell.run("/usr/sbin/DevToolsSecurity", ["-status"]).text) ?? ""
         let config = try? store.config()
         let devices = (try? Apple.devices()) ?? []
+        let status = phone.status()
         return [
             Check(name: "Xcode", ok: FileManager.default.fileExists(atPath: "/Applications/Xcode.app"),
                   fix: "Install Xcode from the App Store."),
@@ -22,7 +23,7 @@ public enum Setup {
             Check(name: "Setup", ok: config != nil, fix: "Run `vasistas setup` from the Vasistas folder, or set up in the app."),
             Check(name: "iPhone known to this Mac", ok: devices.contains { $0.udid == config?.device },
                   fix: "Connect it by cable, unlock it and trust the Mac."),
-            Check(name: "Runner running", ok: phone.isRunning, fix: "Unlock the iPhone and start the runner.")
+            Check(name: "Runner access", ok: status == .ready, fix: status.explanation)
         ]
     }
 

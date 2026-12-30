@@ -35,6 +35,7 @@ extension MCPServer {
         let boolean: [String: Any] = ["type": "boolean"]
         let direction = choice(Navigator.Heading.allCases.map(\.rawValue))
         return [
+            tool("phone_status", "Check the connection without starting the runner or reading the screen. A local pause is reported without contacting the phone."),
             tool("phone_screen", "See the iPhone: a screenshot, the named buttons, icons and fields, and other text, with positions. “image” false returns the text only.",
                  ["image": boolean]),
             tool("phone_tap", "Tap a visible name or text, or a position. “hold” in seconds makes a long press.",

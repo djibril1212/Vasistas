@@ -44,11 +44,14 @@ final class VasistasRunner: XCTestCase {
                 RunLoop.main.perform {
                     guard !finished, let request = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                           request["token"] as? String == token else { return connection.cancel() }
-                    lastCommand = Date()
+                    // A client polling health must not keep an idle session alive.
+                    let cmd = request["cmd"] as? String
+                    let probing = cmd == "ping" || (cmd == "access" && request["probe"] as? Bool == true)
+                    if !probing && !Panel.stopped { lastCommand = Date() }
                     self.problem = nil
                     var body = Data()
                     var reply: [String: Any] = [:]
-                    if request["cmd"] as? String == "stop" { finished = true }
+                    if cmd == "stop" { finished = true }
                     else { (reply, body) = self.run(request) }
                     reply["ok"] = self.problem == nil && reply["error"] == nil
                     if let problem = self.problem { reply["error"] = problem }

@@ -6,6 +6,7 @@ private let commands: [(String, [(String, String)])] = [
     ("Set up", [("setup [--device UDID] [--team ID]", "Run once, from the Vasistas folder"),
                 ("doctor", "Check what is missing")]),
     ("Run", [("start | stop", "Start or end the runner on the iPhone"),
+             ("status [--json]", "Check access without starting a session"),
              ("view", "Open the Mac app"),
              ("mcp", "Tool server for coding agents"),
              ("pause | resume", "Cut off or allow agents"),
@@ -99,6 +100,17 @@ enum CLI {
             }
             print(store.autonomous ? "Agents act without asking." : "Agents ask before sensitive actions.")
         case "doctor": try doctor(store, phone)
+        case "status":
+            guard rest.isEmpty || rest == ["--json"] else { throw Failure(help) }
+            let status = phone.status()
+            if rest.isEmpty {
+                print("\(status.rawValue) — \(status.explanation)")
+                print(store.paused ? "Agents are paused." : "Agents are not paused.")
+            } else {
+                let info: [String: Any] = ["runner": status.rawValue, "agentsPaused": store.paused]
+                let data = try JSONSerialization.data(withJSONObject: info, options: .sortedKeys)
+                print(String(decoding: data, as: UTF8.self))
+            }
         case "history":
             if rest.first == "clear" { store.clearActivities(); return print("History cleared.") }
             let time = DateFormatter()
