@@ -4,6 +4,7 @@ import VasistasUI
 
 private let commands: [(String, [(String, String)])] = [
     ("Set up", [("setup [--device UDID] [--team ID]", "Run once, from the Vasistas folder"),
+                ("setup --android [--device ID]", "Use an Android phone instead (early)"),
                 ("doctor", "Check what is missing")]),
     ("Run", [("start | stop", "Start or end the runner on the iPhone"),
              ("status [--json]", "Check access without starting a session"),
@@ -216,6 +217,10 @@ enum CLI {
         func option(_ name: String) -> String? {
             guard let index = arguments.firstIndex(of: name), arguments.indices.contains(index + 1) else { return nil }
             return arguments[index + 1]
+        }
+        if arguments.contains("--android") {
+            try Setup.configureAndroid(device: option("--device"), store: store)
+            return print("Saved. Next: `vasistas start` with the phone unlocked.")
         }
         let runner = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Runner")
         try Setup.configure(runner: runner, device: option("--device"), team: option("--team"), store: store)

@@ -52,6 +52,8 @@ public protocol PhoneControl {
     func back() throws
     /// `delete` erases that many characters first, `clear` everything in the focused field.
     func type(_ text: String, delete: Int, clear: Bool) throws
+    /// True when the phone has its own way to do this. Otherwise a swipe imitates it.
+    func perform(_ gesture: SystemGesture) throws -> Bool
     func home() throws
     func press(_ button: HardwareButton) throws
     func rotate(_ orientation: Orientation) throws
@@ -66,6 +68,7 @@ public protocol PhoneControl {
 
 extension PhoneControl {
     public func status() -> RunnerStatus { .offline }
+    public func perform(_ gesture: SystemGesture) throws -> Bool { false }
 
     public func swipe(x1: Double, y1: Double, x2: Double, y2: Double, hold: Double = 0,
                       duration: Double = 0) throws {
@@ -124,6 +127,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         if store.runnerStopped { return .stopped }
         guard store.currentSession == session else { return .offline }
         switch reply["error"] as? String {
+        case Android.noSession: return .offline
         case "stopped-on-phone": return .blocked
         case "Unknown command.": return .incompatible
         case nil where reply["ok"] as? Bool == true: return .ready
@@ -147,6 +151,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     private func launch() throws {
         if isRunning { return }
         let config = try store.config()
+        if config.isAndroid { return try launchAndroid(config) }
         let sources = try store.runnerSources(config)
         let project = sources.appendingPathComponent("VasistasRunner.xcodeproj").path
         let destination = ["-project", project, "-scheme", "VasistasRunner", "-destination", "id=" + config.device,
@@ -160,12 +165,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         let host = derivedData.appendingPathComponent("Build/Products/Debug-iphoneos/VasistasRunner-Runner.app")
         try RunnerApp.prepare(host, sources: sources)
 
-        var bytes = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-            throw Failure("Couldn't create a session key.")
-        }
-        var session = Session(token: bytes.map { String(format: "%02x", $0) }.joined(),
-                              device: config.device, team: config.team)
+        var session = Session(token: try Self.newKey(), device: config.device, team: config.team)
         // Old test reports would pile up, one per start.
         try? FileManager.default.removeItem(at: derivedData.appendingPathComponent("Logs/Test"))
         FileManager.default.createFile(atPath: try store.url("runner.log").path, contents: nil,
@@ -204,6 +204,23 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         }
         throw Failure("The runner didn't answer in time. Unlock the iPhone and look at ~/.vasistas/runner.log.")
     }
+
+    private static func newKey() throws -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            throw Failure("Couldn't create a session key.")
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func launchAndroid(_ config: Config) throws {
+        let session = Session(token: try Self.newKey(), address: "127.0.0.1", device: config.device, team: config.team)
+        try Android.connect(config.device, token: session.token)
+        guard try publishIfReady(session) else { throw Failure("The phone didn't answer. Unlock it, then try again.") }
+        log("Ready.")
+    }
+
+    private var isAndroid: Bool { (try? store.config())?.isAndroid == true }
 
     // Other clients must never see a half-started session.
     func publishIfReady(_ session: Session) throws -> Bool {
@@ -261,8 +278,16 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             try beforeSending()
             var payload = payload
             payload["token"] = session.token
-            let (header, data) = try request(address, payload, patience)
-            return (header, data, session)
+            do {
+                let (header, data) = try request(address, payload, patience)
+                if header["error"] as? String == Android.noSession { throw Link.Unreachable() }
+                return (header, data, session)
+            } catch let failure as Failure where session.team == Android.team {
+                // adb takes calls even with nobody behind it. Forget a session that is really gone, so
+                // that the next request begins another. This one may have run: it isn't repeated.
+                if !responds(session) { store.forget(session) }
+                throw failure
+            }
         }
         let reply: ([String: Any], Data, Session)
         do { reply = try attempt() } catch is Link.Unreachable {
@@ -331,6 +356,12 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     }
     public func open(bundle: String) throws { try send(["cmd": "open", "bundle": bundle]) }
     public func close(bundle: String) throws { try send(["cmd": "close", "bundle": bundle]) }
+    /// True when the phone has a button of its own for this, so that no swipe has to imitate it.
+    public func perform(_ gesture: SystemGesture) throws -> Bool {
+        guard isAndroid, gesture != .spotlight else { return false }
+        try send(["cmd": "gesture", "name": gesture.rawValue])
+        return true
+    }
     public func openLink(_ url: String) throws { try send(["cmd": "url", "url": url]) }
     public func siri(_ request: String) throws { try send(["cmd": "siri", "text": request]) }
 
@@ -352,15 +383,27 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         return value
     }
 
-    public func apps() throws -> [App] { try withDeviceAccess(reading: true, Apple.apps) }
+    public func apps() throws -> [App] {
+        if isAndroid {
+            return try JSONDecoder().decode([App].self, from: try send(["cmd": "apps"]).1).sorted {
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        }
+        return try withDeviceAccess(reading: true, Apple.apps)
+    }
 
     public func readClipboard() throws -> String {
-        try withDeviceAccess(reading: true) { device in
+        if isAndroid { return String(decoding: try send(["cmd": "clipboard"]).1, as: UTF8.self) }
+        return try withDeviceAccess(reading: true) { device in
             try Apple.devicectl(["device", "pasteboard", "paste", "--device", device]).text
         }
     }
 
     public func writeClipboard(_ text: String) throws {
+        if isAndroid {
+            try send(["cmd": "clipboard", "text": text])
+            return
+        }
         try withDeviceAccess(reading: false) { device in
             _ = try Apple.devicectl(["device", "pasteboard", "copy", "--device", device], input: Data(text.utf8))
         }

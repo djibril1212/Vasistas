@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_summary">Permet aux agents de ton ordinateur d’utiliser ce téléphone</string>
+    <string name="service_detail">Les agents d’un ordinateur que tu as connecté peuvent lire l’écran, toucher et saisir du texte. Ouvre Vasistas à tout moment pour les arrêter.</string>
+    <string name="off_title">Un réglage à activer.</string>
+    <string name="off_detail">Dans Accessibilité, choisis Vasistas et active-le. C’est ce qui permet à ton ordinateur de voir l’écran et de toucher.</string>
+    <string name="off_action">Ouvrir Accessibilité</string>
+    <string name="offline_title">Aucune session en cours.</string>
+    <string name="offline_detail">Démarre une session sur ton ordinateur pour te connecter. Ouvrir Vasistas ici ne donne aucun accès à distance.</string>
+    <string name="online_title">Ton ordinateur peut voir ce téléphone.</string>
+    <string name="online_detail">Les agents sur ton ordinateur peuvent lire l’écran, toucher des boutons et saisir du texte. Tu peux couper leur accès à tout moment.</string>
+    <string name="blocked_title">Accès bloqué.</string>
+    <string name="blocked_detail">Ton ordinateur ne peut plus voir ni contrôler ce téléphone. Le blocage reste actif d’une session à l’autre.</string>
+    <string name="stop">Bloquer l’accès</string>
+    <string name="allow">Autoriser à nouveau</string>
+</resources>

@@ -11,6 +11,15 @@ public struct Check: Identifiable, Equatable {
 /// First run and health: shared by the command line and the app.
 public enum Setup {
     public static func checks(store: Store = Store(), phone: Phone) -> [Check] {
+        if let config = try? store.config(), config.isAndroid {
+            let status = phone.status()
+            return [
+                Check(name: "adb", ok: Android.adb != nil, fix: "In Terminal: brew install android-platform-tools"),
+                Check(name: "Phone connected", ok: ((try? Android.devices()) ?? []).contains { $0.udid == config.device },
+                      fix: "Turn on USB debugging, connect the phone and allow this computer."),
+                Check(name: "Phone access", ok: status == .ready, fix: status.explanation)
+            ]
+        }
         let tools = (try? Shell.run("/usr/sbin/DevToolsSecurity", ["-status"]).text) ?? ""
         let config = try? store.config()
         let devices = (try? Apple.devices()) ?? []
@@ -25,6 +34,21 @@ public enum Setup {
                   fix: "Connect it by cable, unlock it and trust the Mac."),
             Check(name: "Runner access", ok: status == .ready, fix: status.explanation)
         ]
+    }
+
+    /// Records which Android phone to use, through adb.
+    public static func configureAndroid(device: String? = nil, store: Store = Store()) throws {
+        var device = device
+        if device == nil {
+            let devices = try Android.devices()
+            guard devices.count == 1 else {
+                throw Failure(devices.isEmpty ? "No Android phone found. Turn on USB debugging, connect it and allow this computer."
+                              : "Several phones. Pick one with --device:\n" +
+                                devices.map { "  \($0.udid)  \($0.name)" }.joined(separator: "\n"))
+            }
+            device = devices[0].udid
+        }
+        try store.save(Config(device: device!, team: Android.team, runner: ""))
     }
 
     /// Records which iPhone, which signing team, and where the runner's sources are.

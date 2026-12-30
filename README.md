@@ -135,6 +135,11 @@ mkdir -p ~/.local/bin && cp .build/release/vasistas ~/.local/bin/
 Or build the app (`./scripts/make-app.sh --install`) and use its **Setup** and
 **Agents** pages instead of the last two commands and the next section.
 
+`./scripts/make-app.sh --dmg` makes `.build/Vasistas.dmg`, for Apple and Intel
+chips, to give to someone else. It isn't notarized by Apple, so on another Mac
+the first opening is refused: go to *System Settings → Privacy & Security* and
+choose **Open Anyway**. The app still needs Xcode to reach an iPhone.
+
 The first time, iOS may ask you to trust your developer profile in
 *Settings → General → VPN & Device Management*. Keep the folder where it is:
 the runner is built from it. `vasistas doctor` says what is missing.
@@ -168,6 +173,31 @@ The runner starts by itself on the first request and stops after 30 minutes
 without one. **Stop Runner** or `vasistas stop` also turns off automatic
 reconnection for the mirror and agents. Choose **Start Runner** or run
 `vasistas start` to reconnect. This leaves the iPhone's access switch alone.
+
+## Android (early)
+
+The same tools can drive an Android 11 or later phone, without Xcode or a
+developer account. Tried so far on one emulator, a Pixel 7 Pro on Android 13,
+never on a real phone.
+
+```sh
+./scripts/make-apk.sh                      # needs the Android SDK, no Gradle
+adb install .build/Vasistas.apk
+```
+
+On the phone, open Vasistas and turn it on in *Accessibility*. Then, with USB
+debugging on and the phone connected:
+
+```sh
+vasistas setup --android
+vasistas start
+```
+
+The app on the phone only listens to the phone itself, so the Mac comes in
+through adb with a key made for each session. **Stop access** works as on an
+iPhone. Closing an app, rotation and the voice assistant aren't there yet, and
+the Mac app has no Android page in **Setup**. Android shows a notice each time the
+clipboard is read. A locked phone refuses everything.
 
 ## Command line
 
@@ -270,6 +300,7 @@ VASISTAS_TEST_HOST="$derived/Build/Products/Debug-iphonesimulator/VasistasRunner
 | `Sources/VasistasKit` | The Mac side: phone, tools, screen reading, history |
 | `Sources/VasistasUI` | The Mac app, the icon and the look |
 | `Sources/vasistas` | The command line |
+| `Android` | The app that runs on an Android phone |
 | `Sources/vasistas-art` | Draws the icon and the pictures from the real views |
 | `Runner` | What runs on the phone |
 

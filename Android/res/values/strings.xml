@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_summary">Lets the agents on your computer use this phone</string>
+    <string name="service_detail">Agents on a computer you connected can read the screen, tap and type. Open Vasistas at any time to stop them.</string>
+    <string name="off_title">One switch to turn on.</string>
+    <string name="off_detail">In Accessibility, choose Vasistas and turn it on. That is what lets your computer see the screen and tap.</string>
+    <string name="off_action">Open Accessibility</string>
+    <string name="offline_title">No active session.</string>
+    <string name="offline_detail">Start a session on your computer to connect. Opening Vasistas here never starts remote access.</string>
+    <string name="online_title">Your computer can see this phone.</string>
+    <string name="online_detail">Agents on your computer can read the screen, tap and type. You can stop them here at any time.</string>
+    <string name="blocked_title">Access blocked.</string>
+    <string name="blocked_detail">Your computer cannot see or control this phone. The block stays in place across sessions.</string>
+    <string name="stop">Stop access</string>
+    <string name="allow">Allow again</string>
+</resources>

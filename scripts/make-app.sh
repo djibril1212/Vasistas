@@ -13,6 +13,8 @@ swift build -c release --product vasistas-art
 bin="$(swift build -c release $chips --show-bin-path)"
 art="$(swift build -c release --show-bin-path)"
 app=".build/Vasistas.app"
+# Beside the other one, which may be open.
+[ "$1" != --dmg ] || app=".build/dmg/Vasistas.app"
 
 rm -rf "$app" .build/Vasistas.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

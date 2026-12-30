@@ -20,7 +20,7 @@ public struct Paused: LocalizedError {
 
     public var errorDescription: String? {
         onPhone
-            ? "The user stopped access on the iPhone itself. Stop here; only they can allow it again, in the Vasistas app on the phone."
+            ? "The user stopped access on the phone itself. Stop here; only they can allow it again, in the Vasistas app on the phone."
             : "The user paused phone access. Stop here; they can allow it again with `vasistas resume`."
     }
 }
@@ -104,6 +104,11 @@ public struct Store {
             return nil
         }
         return session
+    }
+
+    func forget(_ session: Session) {
+        guard currentSession == session else { return }
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("session.json"))
     }
 
     public func save(_ config: Config) throws {

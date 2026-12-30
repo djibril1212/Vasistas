@@ -10,6 +10,7 @@ public enum SystemGesture: String, CaseIterable {
 
     public func perform(on phone: PhoneControl, pause: TimeInterval = 0.6) throws {
         if self == .back { return try phone.back() }
+        if try phone.perform(self) { return }
         // Search is pulled down from the middle of the Home Screen, not from an app.
         if self == .spotlight {
             try phone.home()

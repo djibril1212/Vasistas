@@ -509,7 +509,7 @@ final class VasistasKitTests: XCTestCase {
         phone.onElements = { throw Paused(onPhone: true) }
         let reply = try call("phone_screen")
         XCTAssertTrue(reply.failed)
-        XCTAssertTrue(reply.text.contains("on the iPhone itself"))
+        XCTAssertTrue(reply.text.contains("on the phone itself"))
     }
 
     func testHistoryNeverKeepsWhatWasTyped() throws {

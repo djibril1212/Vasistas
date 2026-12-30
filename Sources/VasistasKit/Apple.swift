@@ -5,7 +5,7 @@ public struct Device: Equatable {
     public let name: String
 }
 
-public struct App: Equatable {
+public struct App: Codable, Equatable {
     public let name: String
     public let bundle: String
     public init(name: String, bundle: String) { (self.name, self.bundle) = (name, bundle) }
