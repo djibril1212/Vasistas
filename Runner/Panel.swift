@@ -14,8 +14,7 @@ final class Panel: NSObject {
         window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: UIScreen.main.bounds)
         super.init()
         let controller = UIHostingController(rootView: AccessView(online: online))
-        controller.view.backgroundColor = .black
-        window.overrideUserInterfaceStyle = .dark
+        controller.view.backgroundColor = .systemBackground
         window.windowLevel = .alert + 1
         window.rootViewController = controller
         window.makeKeyAndVisible()
@@ -36,7 +35,7 @@ private struct AccessView: View {
     }
 
     private var tint: Color {
-        blocked ? .orange : online ? Color(red: 0.38, green: 0.93, blue: 0.62) : .secondary
+        blocked ? .orange : online ? .green : .gray
     }
 
     private var title: LocalizedStringKey {
@@ -72,7 +71,7 @@ private struct AccessView: View {
                         .frame(maxWidth: 310)
                     Text(detail)
                         .font(.body)
-                        .foregroundStyle(Color(white: 0.7))
+                        .foregroundStyle(.secondary)
                         .lineSpacing(3)
                         .frame(maxWidth: 340)
                         .padding(.top, 16)
@@ -89,9 +88,14 @@ private struct AccessView: View {
             action
                 .padding(.horizontal, 24)
                 .padding(.vertical, 16)
-                .background(.black)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background {
+            // Some colour for the glass to pick up, matching the state it announces.
+            LinearGradient(colors: [tint.opacity(0.26), tint.opacity(0.07), .clear], startPoint: .top, endPoint: .bottom)
+                .background(Color(uiColor: .systemBackground))
+                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 0.4), value: blocked)
+        }
     }
 
     private var header: some View {
@@ -109,14 +113,13 @@ private struct AccessView: View {
                 Circle().fill(tint).frame(width: 8, height: 8)
                 Text(status).font(.subheadline.weight(.medium))
             }
-            .foregroundStyle(tint)
-            .padding(.vertical, 7).padding(.horizontal, 12)
-            .background(tint.opacity(0.12), in: Capsule())
+            .padding(.vertical, 9).padding(.horizontal, 14)
+            .glassPill()
+            .accessibilityElement(children: .combine)
             .accessibilityIdentifier("access.status")
         }
         .padding(.top, 20)
         .padding(.bottom, 18)
-        .overlay(alignment: .bottom) { Divider() }
     }
 
     private var connection: some View {
@@ -138,12 +141,7 @@ private struct AccessView: View {
             Image(systemName: "iphone")
                 .font(.system(size: 54, weight: .light))
         }
-        .foregroundStyle(.white.opacity(active ? 1 : 0.72))
-        .background {
-            RadialGradient(colors: [tint.opacity(active ? 0.18 : 0.10), .clear],
-                           center: .center, startRadius: 0, endRadius: 148)
-                .frame(width: 300, height: 300)
-        }
+        .foregroundStyle(.primary.opacity(active ? 1 : 0.6))
     }
 
     private var action: some View {
@@ -156,14 +154,36 @@ private struct AccessView: View {
             Label(blocked ? LocalizedStringKey("Allow again") : "Stop access", systemImage: blocked ? "lock.open" : "lock")
                 .font(.headline)
                 .multilineTextAlignment(.center)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .foregroundStyle(blocked ? .white : .black)
-                .background(blocked ? Color(white: 0.16) : .white, in: Capsule())
-                .contentShape(Capsule())
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .buttonBorderShape(.capsule)
+        // Red only while there is something to cut off.
+        .glassAction(prominent: online && !blocked)
+        .tint(online && !blocked ? .red : nil)
         .frame(maxWidth: 480)
         .accessibilityIdentifier("access.toggle")
+    }
+}
+
+// Liquid Glass on iOS 26 and later, the standard styles before.
+private extension View {
+    @ViewBuilder func glassPill() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { glassEffect(.regular, in: Capsule()) }
+        else { background(.regularMaterial, in: Capsule()) }
+        #else
+        background(.regularMaterial, in: Capsule())
+        #endif
+    }
+
+    @ViewBuilder func glassAction(prominent: Bool) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
+        } else if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }
+        #else
+        if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }
+        #endif
     }
 }
