@@ -129,7 +129,7 @@ final class VasistasRunner: XCTestCase {
         func report(_ failure: String?) -> ([String: Any], Data) { (failure.map { ["error": $0] } ?? [:], Data()) }
         let command = text("cmd")
         // Stopped from the phone: nothing is seen or touched until it is allowed there.
-        if Panel.stopped && command != "ping" { return (["error": "stopped-on-phone"], Data()) }
+        if Panel.stopped && command != "ping" { return (["error": Self.stoppedOnPhone], Data()) }
 
         switch command {
         case "ping", "access":
@@ -229,14 +229,22 @@ final class VasistasRunner: XCTestCase {
         return ([:], Data())
     }
 
+    private static let stoppedOnPhone = "stopped-on-phone"
+
     /// Looks at the screen until `done`, for as long as an animation may take.
     private func appears(within seconds: TimeInterval = 1.5, _ done: ([XCUIElementSnapshot]) -> Bool) -> Bool {
         let deadline = Date(timeIntervalSinceNow: seconds)
         repeat {
+            if Panel.stopped { return false }
             if done(snapshots) { return true }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while Date() < deadline
         return false
+    }
+
+    /// One touch of several. The person may have stopped access since the one before.
+    private func touch(_ start: CGPoint, _ end: CGPoint, move: Double = 0, linger: Double = 0) -> String? {
+        Panel.stopped ? Self.stoppedOnPhone : VasistasTouch(start, end, 0, move, linger)
     }
 
     /// Up from the bottom edge, then resting. From an app, going as far as the middle of the screen
@@ -246,18 +254,19 @@ final class VasistasRunner: XCTestCase {
         for (height, move, linger) in [(0.7, 0.6, 0.8), (0.8, 0.8, 1.2), (0.6, 1.0, 1.2)] {
             let size = XCUIScreen.main.screenshot().image.size
             let turned = upright(size)
-            if let failure = VasistasTouch(turned(CGPoint(x: size.width / 2, y: size.height - 1)),
-                                           turned(CGPoint(x: size.width / 2, y: size.height * height)),
-                                           0, move, linger) { return failure }
+            if let failure = touch(turned(CGPoint(x: size.width / 2, y: size.height - 1)),
+                                   turned(CGPoint(x: size.width / 2, y: size.height * height)),
+                                   move: move, linger: linger) { return failure }
             if appears(Elements.showsSwitcher) { return nil }
         }
-        return "The app switcher didn't open. Look at the screen before retrying."
+        return Panel.stopped ? Self.stoppedOnPhone : "The app switcher didn't open. Look at the screen before retrying."
     }
 
     private func openSearch() -> String? {
         if Elements.showsSearch(snapshots) { return nil }
         // Going Home from an app returns to the page it was opened from, a second time to the first.
         for _ in 0..<2 {
+            if Panel.stopped { return Self.stoppedOnPhone }
             XCUIDevice.shared.press(.home)
             var home: [XCUIElementSnapshot] = []
             guard appears(within: 3, { home = $0; return Elements.homeScreen($0) != nil }) else { continue }
@@ -265,17 +274,17 @@ final class VasistasRunner: XCTestCase {
             let size = XCUIScreen.main.screenshot().image.size
             let turned = upright(size)
             if let pill = Elements.searchPill(home) {
-                if let failure = VasistasTouch(turned(pill), turned(pill), 0, 0, 0) { return failure }
+                if let failure = touch(turned(pill), turned(pill)) { return failure }
                 if appears(Elements.showsSearch) { return nil }
             }
             // The button can be turned off in Settings. A pull works too, but a widget under the
             // finger would keep it for itself.
             let start = Elements.clearOfWidgets(home, in: size)
-            if let failure = VasistasTouch(turned(start), turned(CGPoint(x: start.x, y: start.y + size.height * 0.3)),
-                                           0, 0.25, 0) { return failure }
+            if let failure = touch(turned(start), turned(CGPoint(x: start.x, y: start.y + size.height * 0.3)),
+                                   move: 0.25) { return failure }
             if appears(Elements.showsSearch) { return nil }
         }
-        return "Search didn't open. Look at the screen before retrying."
+        return Panel.stopped ? Self.stoppedOnPhone : "Search didn't open. Look at the screen before retrying."
     }
 
     private func press(_ name: String) -> String? {
