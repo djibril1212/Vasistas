@@ -21,6 +21,13 @@ final class RunnerAppTests: XCTestCase {
         let plist = try Data(contentsOf: app.appendingPathComponent("Info.plist"))
         let info = try XCTUnwrap(PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any])
         XCTAssertEqual(info["CFBundleDisplayName"] as? String, "Vasistas")
+        XCTAssertEqual(info["CFBundleLocalizations"] as? [String], ["en", "fr"])
+        let strings = try Data(contentsOf: app.appendingPathComponent("fr.lproj/Localizable.strings"))
+        let french = try XCTUnwrap(PropertyListSerialization.propertyList(from: strings, format: nil) as? [String: String])
+        XCTAssertEqual(french["Stop access"], "Bloquer l’accès")
+        XCTAssertEqual(french["Allow again"], "Autoriser à nouveau")
+        XCTAssertEqual(try Data(contentsOf: app.appendingPathComponent("VasistasMark.png")),
+                       try Data(contentsOf: sources.appendingPathComponent("Icon.png")))
         XCTAssertNotNil(info["UILaunchScreen"])
         let scenes = try XCTUnwrap(info["UIApplicationSceneManifest"] as? [String: Bool])
         XCTAssertEqual(scenes["UIApplicationSupportsMultipleScenes"], false)

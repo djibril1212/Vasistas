@@ -1,0 +1,12 @@
+"Connected" = "Connecté";
+"Offline" = "Hors ligne";
+"Blocked" = "Bloqué";
+"Access blocked." = "Accès bloqué.";
+"Access allowed." = "Accès autorisé.";
+"Your Mac can see this iPhone." = "Ton Mac peut voir cet iPhone.";
+"No active session." = "Aucune session en cours.";
+"Your Mac cannot see or control this iPhone. The block stays in place across sessions." = "Ton Mac ne peut plus voir ni contrôler cet iPhone. Le blocage reste actif d’une session à l’autre.";
+"Agents on your Mac can read the screen, tap and type. You can stop them here at any time." = "Les agents sur ton Mac peuvent lire l’écran, toucher des boutons et saisir du texte. Tu peux couper leur accès à tout moment.";
+"Start a session on your Mac to connect. Opening Vasistas here never starts remote access." = "Démarre une session sur ton Mac pour te connecter. Ouvrir Vasistas ici ne donne aucun accès à distance.";
+"Allow again" = "Autoriser à nouveau";
+"Stop access" = "Bloquer l’accès";

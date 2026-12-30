@@ -1,90 +1,169 @@
+import SwiftUI
 import UIKit
 
-/// What the Vasistas app shows on the phone: that a Mac can see it, and a way to stop that.
-/// The stop can only be lifted here, on the phone.
+/// The same access switch is available both during a test and from the Home Screen.
 final class Panel: NSObject {
     private let window: UIWindow
-    private let first = UILabel()
-    private let second = UILabel()
-    private let detail = UILabel()
-    private let button = UIButton(type: .system)
 
     static var stopped: Bool {
         get { UserDefaults.standard.bool(forKey: "stopped") }
         set { UserDefaults.standard.set(newValue, forKey: "stopped") }
     }
 
-    private let online: Bool
-
     init(online: Bool = true, scene: UIWindowScene? = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first) {
-        self.online = online
         window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: UIScreen.main.bounds)
         super.init()
-        let controller = UIViewController()
-        let view = controller.view!
-        view.backgroundColor = .black
+        let controller = UIHostingController(rootView: AccessView(online: online))
+        controller.view.backgroundColor = .black
         window.overrideUserInterfaceStyle = .dark
         window.windowLevel = .alert + 1
         window.rootViewController = controller
-
-        for label in [first, second] {
-            label.font = UIFontMetrics(forTextStyle: .largeTitle)
-                .scaledFont(for: .systemFont(ofSize: 34, weight: .medium))
-            label.adjustsFontForContentSizeCategory = true
-            label.numberOfLines = 0
-        }
-        first.textColor = .white
-        second.textColor = UIColor(white: 0.62, alpha: 1)
-        detail.font = .preferredFont(forTextStyle: .subheadline)
-        detail.adjustsFontForContentSizeCategory = true
-        detail.textColor = UIColor(white: 0.62, alpha: 1)
-        detail.numberOfLines = 0
-        button.addTarget(self, action: #selector(toggle), for: .primaryActionTriggered)
-
-        let text = UIStackView(arrangedSubviews: [first, second, detail])
-        text.axis = .vertical
-        text.spacing = 2
-        text.setCustomSpacing(18, after: second)
-        for item in [text, button] as [UIView] {
-            item.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(item)
-        }
-        let guide = view.layoutMarginsGuide
-        NSLayoutConstraint.activate([
-            text.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 8),
-            text.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -8),
-            text.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 48),
-            button.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 8),
-            button.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -8),
-            button.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 54)
-        ])
-        refresh()
         window.makeKeyAndVisible()
     }
+}
 
-    @objc private func toggle() {
-        Panel.stopped.toggle()
-        refresh()
+private struct AccessView: View {
+    let online: Bool
+    @State private var blocked = Panel.stopped
+    // The test bundle and the Home Screen host share the same loose PNG.
+    private static let mark = Bundle.main.url(forResource: "VasistasMark", withExtension: "png")
+        .flatMap { UIImage(contentsOfFile: $0.path) }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    private var status: LocalizedStringKey {
+        blocked ? "Blocked" : online ? "Connected" : "Offline"
     }
 
-    private func refresh() {
-        let stopped = Panel.stopped
-        first.text = stopped ? "Your Mac is" : "Your Mac can"
-        second.text = stopped ? "locked out." : "see this iPhone."
-        detail.text = stopped
-            ? "Nothing on this iPhone can be seen or touched until you allow it here."
-            : "Agents on your Mac can look at the screen and touch it. You can stop them here at any time."
-        if !online && !stopped {
-            first.text = "Vasistas is"
-            second.text = "offline."
-            detail.text = "Start a session on your Mac to connect. Opening this app never starts remote access."
+    private var tint: Color {
+        blocked ? .orange : online ? Color(red: 0.38, green: 0.93, blue: 0.62) : .secondary
+    }
+
+    private var title: LocalizedStringKey {
+        blocked ? "Access blocked." : online ? "Your Mac can see this iPhone." : "No active session."
+    }
+
+    private var detail: LocalizedStringKey {
+        if blocked {
+            return "Your Mac cannot see or control this iPhone. The block stays in place across sessions."
         }
-        var configuration = UIButton.Configuration.filled()
-        configuration.title = stopped ? "Allow again" : "Stop access"
-        configuration.baseBackgroundColor = stopped ? UIColor(white: 0.14, alpha: 1) : .white
-        configuration.baseForegroundColor = stopped ? .white : .black
-        configuration.cornerStyle = .capsule
-        button.configuration = configuration
+        if online {
+            return "Agents on your Mac can read the screen, tap and type. You can stop them here at any time."
+        }
+        return "Start a session on your Mac to connect. Opening Vasistas here never starts remote access."
+    }
+
+    var body: some View {
+        GeometryReader { area in
+            ScrollView {
+                VStack(spacing: 0) {
+                    header
+                    Spacer(minLength: 36)
+                    if verticalSize != .compact && !typeSize.isAccessibilitySize {
+                        connection
+                            .frame(height: 154)
+                            .padding(.bottom, 40)
+                            .accessibilityHidden(true)
+                    }
+                    Text(title)
+                        .font(.system(.largeTitle, weight: .semibold))
+                        .tracking(-0.9)
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: 310)
+                    Text(detail)
+                        .font(.body)
+                        .foregroundStyle(Color(white: 0.7))
+                        .lineSpacing(3)
+                        .frame(maxWidth: 340)
+                        .padding(.top, 16)
+                    Spacer(minLength: 40)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 480, minHeight: area.size.height)
+                .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            action
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .background(.black)
+        }
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    private var header: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if let mark = Self.mark {
+                Image(uiImage: mark)
+                    .resizable().frame(width: 38, height: 38)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+            Text(verbatim: "Vasistas").font(.headline)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
+            HStack(spacing: 7) {
+                Circle().fill(tint).frame(width: 8, height: 8)
+                Text(status).font(.subheadline.weight(.medium))
+            }
+            .foregroundStyle(tint)
+            .padding(.vertical, 7).padding(.horizontal, 12)
+            .background(tint.opacity(0.12), in: Capsule())
+            .accessibilityIdentifier("access.status")
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 18)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var connection: some View {
+        let active = online && !blocked
+        return HStack(spacing: 14) {
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 66, weight: .light))
+            if active {
+                HStack(spacing: 7) {
+                    ForEach([Color.orange, .pink, .purple, .blue, .mint], id: \.self) { color in
+                        Circle().fill(color).frame(width: 6, height: 6)
+                    }
+                }
+            } else {
+                Image(systemName: blocked ? "lock.fill" : "ellipsis")
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(tint).frame(width: 58)
+            }
+            Image(systemName: "iphone")
+                .font(.system(size: 54, weight: .light))
+        }
+        .foregroundStyle(.white.opacity(active ? 1 : 0.72))
+        .background {
+            RadialGradient(colors: [tint.opacity(active ? 0.18 : 0.10), .clear],
+                           center: .center, startRadius: 0, endRadius: 148)
+                .frame(width: 300, height: 300)
+        }
+    }
+
+    private var action: some View {
+        Button {
+            Panel.stopped.toggle()
+            blocked = Panel.stopped
+            UIAccessibility.post(notification: .announcement, argument: blocked
+                ? String(localized: "Access blocked.") : String(localized: "Access allowed."))
+        } label: {
+            Label(blocked ? LocalizedStringKey("Allow again") : "Stop access", systemImage: blocked ? "lock.open" : "lock")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .foregroundStyle(blocked ? .white : .black)
+                .background(blocked ? Color(white: 0.16) : .white, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: 480)
+        .accessibilityIdentifier("access.toggle")
     }
 }

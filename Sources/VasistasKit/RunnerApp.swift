@@ -51,6 +51,16 @@ public enum RunnerApp {
             let destination = app.appendingPathComponent(executable)
             try files.removeItem(at: destination)
             try files.copyItem(at: binary, to: destination)
+            // Both the Home Screen launcher and the UI test display the panel
+            // using the main bundle. Refresh its resources even on a reused build.
+            try Data(contentsOf: sources.appendingPathComponent("Icon.png"))
+                .write(to: app.appendingPathComponent("VasistasMark.png"), options: .atomic)
+            let french = "fr.lproj/Localizable.strings"
+            try files.createDirectory(at: app.appendingPathComponent("fr.lproj"), withIntermediateDirectories: true)
+            try Data(contentsOf: sources.appendingPathComponent(french))
+                .write(to: app.appendingPathComponent(french), options: .atomic)
+            info["CFBundleDevelopmentRegion"] = "en"
+            info["CFBundleLocalizations"] = ["en", "fr"]
             info["UIApplicationSceneManifest"] = ["UIApplicationSupportsMultipleScenes": false]
             info["CFBundleDisplayName"] = "Vasistas"
             info["UILaunchScreen"] = [String: Any]()
