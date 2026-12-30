@@ -130,6 +130,15 @@ public struct MCPServer {
             return app
         }
         switch name {
+        case "phone_inspect":
+            guard let limit = Int(exactly: try number("limit") ?? 60) else {
+                throw Failure("Use an integer limit between 1 and 200.")
+            }
+            let search = try Inspection(query: arguments["query"] == nil ? nil : string("query"),
+                                        kind: arguments["kind"] == nil ? nil : string("kind"), limit: limit)
+            let report = try search.report(for: phone.elements())
+            try store.requireActive()
+            return [Self.text(report)]
         case "phone_screen":
             let image = try flag("image", default: true)
             let content = try picture(try Look.read(try phone.screen(), from: phone))

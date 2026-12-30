@@ -13,6 +13,7 @@ private let commands: [(String, [(String, String)])] = [
              ("autonomy [ask | full]", "Whether agents ask before sensitive actions"),
              ("history [clear]", "What agents did lately")]),
     ("Phone", [("screen [file.jpg]", "Save a screenshot and print what is on it"),
+               ("inspect [--kind K] [--limit N] [Q]", "Find named controls without a screenshot"),
                ("tap X Y | tap TEXT", "Touch a position or a visible text"),
                ("swipe X1 Y1 X2 Y2", "Drag a finger"),
                ("find TEXT", "Scroll down until the text shows"),
@@ -120,6 +121,25 @@ enum CLI {
             for item in activities {
                 print("\(Style.dim(time.string(from: item.date)))  \(item.failed ? Style.red("✗") : " ") \(item.title)")
             }
+        case "inspect":
+            var args = rest[...]
+            var kind: String?
+            var limit: Int?
+            while let flag = args.first, flag.hasPrefix("--") {
+                args = args.dropFirst()
+                if flag == "--" { break }
+                guard let value = args.popFirst() else { throw Failure(help) }
+                switch flag {
+                case "--kind" where kind == nil: kind = value
+                case "--limit" where limit == nil:
+                    guard let count = Int(value) else { throw Failure("Use an integer limit between 1 and 200.") }
+                    limit = count
+                default: throw Failure(help)
+                }
+            }
+            let search = try Inspection(query: args.isEmpty ? nil : args.joined(separator: " "),
+                                        kind: kind, limit: limit ?? 60)
+            print(try search.report(for: phone.elements()))
         case "find":
             guard !rest.isEmpty else { throw Failure(help) }
             let text = rest.joined(separator: " ")

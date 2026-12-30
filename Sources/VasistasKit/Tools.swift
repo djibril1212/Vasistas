@@ -9,7 +9,8 @@ extension MCPServer {
                 + "settings when the task calls for it, without stopping to confirm each step."
             : "Ask the user before sending, buying, deleting, posting or changing account or security settings."
         return """
-        You are controlling the user's real iPhone. Call phone_screen before your first action. Every action \
+        You are controlling the user's real iPhone. Start with phone_inspect for named controls, or phone_screen \
+        when you need the picture. Every action \
         returns the screen that followed: check it did what you wanted, because an action is only known to have \
         been sent. Coordinates are the pixel positions in the screenshot. The element list names buttons, icons \
         and fields; prefer tapping those names or positions over guessing from the picture. Use phone_scroll_to \
@@ -36,6 +37,9 @@ extension MCPServer {
         let direction = choice(Navigator.Heading.allCases.map(\.rawValue))
         return [
             tool("phone_status", "Check the connection without starting the runner or reading the screen. A local pause is reported without contacting the phone."),
+            tool("phone_inspect", "Find visible controls by name, value or kind without taking a screenshot. Reports positions and keyboard state. The query ignores case and accents. For content iOS does not name, use phone_screen.",
+                 ["query": string, "kind": choice(Inspection.kinds),
+                  "limit": ["type": "integer", "minimum": 1, "maximum": 200, "default": 60]]),
             tool("phone_screen", "See the iPhone: a screenshot, the named buttons, icons and fields, and other text, with positions. “image” false returns the text only.",
                  ["image": boolean]),
             tool("phone_tap", "Tap a visible name or text, or a position. “hold” in seconds makes a long press.",

@@ -20,6 +20,7 @@ A *vasistas* is the little window in a door you peek through.
 | Tool | What the agent can do |
 | --- | --- |
 | `phone_status` | Check whether the session is ready, stopped or blocked without reading the screen or starting a session |
+| `phone_inspect` | Search named controls and values by text or kind, with positions and keyboard state, without a screenshot |
 | `phone_screen` | Get a screenshot, the named buttons, icons and fields, and other text, with positions |
 | `phone_tap`, `phone_swipe`, `phone_pinch` | Tap, long press, double tap, drag, zoom with two fingers |
 | `phone_type` | Type into a field, empty it first, erase characters |
@@ -165,6 +166,7 @@ vasistas setup | doctor | status [--json]
 vasistas start | stop | view | mcp | pause | resume | history [clear]
 vasistas autonomy [ask | full]
 vasistas screen [file.jpg] | read
+vasistas inspect [--kind KIND] [--limit N] [TEXT]
 vasistas tap X Y | tap TEXT | swipe X1 Y1 X2 Y2
 vasistas find TEXT | wait TEXT | type TEXT
 vasistas back | home | apps | open BUNDLE | close BUNDLE | url LINK
@@ -176,6 +178,13 @@ Use `vasistas status --json` in scripts. It reports the runner state and the
 Mac’s agent pause separately, for example `{"agentsPaused":false,"runner":"ready"}`.
 Checking status never starts a session or extends its idle timeout with the
 current runner. A ready runner does not guarantee that the phone is unlocked.
+
+Try `vasistas inspect --kind field` to find text fields, or
+`vasistas inspect --kind button general` to find “Général” in French Settings.
+The equivalent MCP call is `phone_inspect` with `{"kind":"button","query":"general"}`.
+It reads only the visible controls iOS names, omits password values and
+returns up to 60 matches by default (1–200). A search can start a session.
+Use `phone_screen` for text or icons that the app leaves unnamed.
 
 ## Limits
 

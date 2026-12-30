@@ -1,7 +1,7 @@
 import Foundation
 
 /// Something iOS names on screen: its centre and size, in touch points.
-public struct Element: Codable, Equatable {
+public struct Element: Codable, Equatable, Sendable {
     public var kind: String
     public var label: String
     public var value: String
@@ -18,7 +18,7 @@ public struct Element: Codable, Equatable {
     func contains(_ px: Int, _ py: Int) -> Bool { abs(px - x) <= width / 2 + 4 && abs(py - y) <= height / 2 + 4 }
 }
 
-public struct Controls: Codable, Equatable {
+public struct Controls: Codable, Equatable, Sendable {
     public var elements: [Element]
     public var keyboard: Bool
     public init(elements: [Element], keyboard: Bool) {

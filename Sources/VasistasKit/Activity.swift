@@ -37,6 +37,7 @@ public struct Activity: Codable, Equatable, Identifiable {
         func number(_ key: String) -> Int? { (arguments[key] as? NSNumber)?.intValue }
 
         switch tool {
+        case "phone_inspect": self.init(kind: .look, title: "Inspected controls")
         case "phone_screen": self.init(kind: .look, title: "Looked at the screen")
         case "phone_tap":
             let verb = arguments["double"] as? Bool == true ? "Double tap"

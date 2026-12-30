@@ -91,7 +91,7 @@ final class VasistasKitTests: XCTestCase {
         XCTAssertNil(server.handle(["method": "notifications/initialized"]))
         let list = try XCTUnwrap(server.handle(["id": 2, "method": "tools/list"]))
         let tools = try XCTUnwrap((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        XCTAssertEqual(tools.count, 20)
+        XCTAssertEqual(tools.count, 21)
         XCTAssertNoThrow(try JSONSerialization.data(withJSONObject: list))
     }
 
@@ -105,6 +105,31 @@ final class VasistasKitTests: XCTestCase {
         XCTAssertEqual(phone.calls, ["status"])
         XCTAssertEqual(phone.captured, 0)
         XCTAssertTrue(store.activities().isEmpty)
+    }
+
+    func testInspectionReadsOnlyNamedControlsAndKeepsQueriesOutOfHistory() throws {
+        phone.controls = Controls(elements: [element("button", "Général", 100, 200),
+                                             element("text", "Général", 100, 300)], keyboard: false)
+        let reply = try call("phone_inspect", ["kind": "button", "query": "general", "limit": 1])
+        XCTAssertFalse(reply.failed)
+        XCTAssertTrue(reply.text.contains(#"100,200 button "Général""#))
+        XCTAssertFalse(reply.text.contains("100,300"))
+        XCTAssertEqual(store.activities().map(\.title), ["Inspected controls"])
+        phone.onElements = { try self.store.setPaused(true) }
+        let paused = try call("phone_inspect")
+        XCTAssertTrue(paused.failed)
+        XCTAssertFalse(paused.text.contains("Général"))
+        XCTAssertEqual(phone.captured, 0)
+        XCTAssertTrue(phone.calls.isEmpty)
+    }
+
+    func testInvalidInspectionDoesNotContactPhone() throws {
+        phone.onElements = { XCTFail("Read phone for invalid inspection") }
+        let invalid: [[String: Any]] = [["query": true], ["query": " "], ["kind": "bogus"],
+                                         ["kind": NSNull()], ["limit": 0], ["limit": 201],
+                                         ["limit": 1.5], ["limit": true], ["limit": "10"]]
+        for arguments in invalid { XCTAssertTrue(try call("phone_inspect", arguments).failed) }
+        XCTAssertEqual(phone.captured, 0)
     }
 
     func testActionsReachThePhone() throws {
