@@ -69,6 +69,25 @@ final class RunnerStatusTests: XCTestCase {
         XCTAssertEqual(calls, 1)
     }
 
+    func testRefusedConnectionMeansTheSessionEnded() throws {
+        try store.save(config)
+        try store.write(session, "session.json")
+        let phone = Phone(store: store) { _, _, _ in throw Link.Unreachable(refused: true) }
+        XCTAssertEqual(phone.status(), .offline)
+        try phone.stop()
+        XCTAssertTrue(store.runnerStopped)
+        XCTAssertNil(store.read(Session.self, "session.json"))
+    }
+
+    func testStopKeepsTheSessionWhenThePhoneCannotBeReached() throws {
+        try store.save(config)
+        try store.write(session, "session.json")
+        let phone = Phone(store: store) { _, _, _ in throw Link.Unreachable() }
+        XCTAssertThrowsError(try phone.stop())
+        XCTAssertTrue(store.runnerStopped)
+        XCTAssertEqual(store.read(Session.self, "session.json"), session)
+    }
+
     func testLateProbeCannotReportAnOldSessionAsReady() throws {
         try store.save(config)
         try store.write(session, "session.json")

@@ -114,6 +114,9 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         do {
             try beforeSending()
             reply = try request(address, ["cmd": "access", "probe": true, "token": session.token], 2).0
+        } catch let error as Link.Unreachable where error.refused {
+            // The session ended by itself, after 30 idle minutes for instance.
+            return store.runnerStopped ? .stopped : .offline
         } catch {
             return store.runnerStopped ? .stopped : .unreachable
         }
@@ -230,8 +233,15 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         try store.withRunnerLock {
             try store.setRunnerStopped(true)
             guard let session = store.read(Session.self, "session.json"), let address = session.address else { return }
-            guard let reply = try? request(address, ["cmd": "stop", "token": session.token], 10),
-                  reply.0["ok"] as? Bool == true else {
+            let confirmed: Bool
+            do {
+                confirmed = try request(address, ["cmd": "stop", "token": session.token], 10).0["ok"] as? Bool == true
+            } catch let error as Link.Unreachable where error.refused {
+                confirmed = true // Nothing listens: there is no session left to stop.
+            } catch {
+                confirmed = false
+            }
+            guard confirmed else {
                 throw Failure("Reconnection is off. The iPhone did not confirm the stop. To block access there, open Vasistas and tap Stop access.")
             }
             try FileManager.default.removeItem(at: store.folder.appendingPathComponent("session.json"))

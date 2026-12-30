@@ -4,7 +4,9 @@ import Foundation
 enum Link {
     static let port = 27183
 
-    struct Unreachable: Error {}
+    /// Nothing was sent. `refused` means the other end answered and nothing listens there,
+    /// unlike a phone that is away, asleep or behind a broken tunnel.
+    struct Unreachable: Error { var refused = false }
 
     static func request(_ address: String, _ payload: [String: Any], timeout: Int = 60) throws -> ([String: Any], Data) {
         var hints = addrinfo()
@@ -22,7 +24,9 @@ enum Link {
         setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         setsockopt(descriptor, IPPROTO_TCP, TCP_CONNECTIONTIMEOUT, &connectLimit, socklen_t(MemoryLayout<Int32>.size))
-        guard connect(descriptor, info.pointee.ai_addr, info.pointee.ai_addrlen) == 0 else { throw Unreachable() }
+        guard connect(descriptor, info.pointee.ai_addr, info.pointee.ai_addrlen) == 0 else {
+            throw Unreachable(refused: errno == ECONNREFUSED)
+        }
 
         var message = try JSONSerialization.data(withJSONObject: payload)
         message.append(0x0A)

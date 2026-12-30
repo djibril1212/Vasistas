@@ -52,7 +52,7 @@ while kill -0 "$runner_pid" 2>/dev/null; do
     fi
     case "$state" in
         ready|blocked) if [[ -z $connected ]]; then connected=$SECONDS; fi ;;
-        unreachable) ;;
+        offline|unreachable) ;;
         *) echo "Unexpected status: $state" >&2; exit 1 ;;
     esac
     if (( SECONDS - started > 120 )) || [[ -n $connected && $((SECONDS - connected)) -gt 25 ]]; then
@@ -70,6 +70,12 @@ runner_pid=
 if [[ $result != 0 || -z $connected ]] || ! grep -q VASISTAS_READY "$work/test.log"; then
     echo "Could not verify an authenticated session and automatic shutdown." >&2
     tail -n 16 "$work/test.log" >&2
+    exit 1
+fi
+# Nothing listens any more. That must read as an ended session, and stopping it must work.
+state=$("$cli" status --json | plutil -extract runner raw -o - -)
+if [[ $state != offline ]] || ! "$cli" stop > /dev/null; then
+    echo "An expired session was not recognised: $state" >&2
     exit 1
 fi
 echo "Simulator session passed. Status checks did not prevent idle shutdown."
