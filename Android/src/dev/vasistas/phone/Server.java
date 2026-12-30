@@ -57,7 +57,8 @@ final class Server implements Runnable {
     }
 
     private void serve(Socket client) {
-        try (Socket open = client) { answer(open); } catch (Exception ignored) {}
+        try (Socket open = client) { answer(open); }
+        catch (Exception | StackOverflowError ignored) { /* JSON nested without end is no reason to stop. */ }
     }
 
     /** Both ends prove they hold the key before anything is said, so a program that took

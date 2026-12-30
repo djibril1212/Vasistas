@@ -22,13 +22,19 @@ final class Pairing {
 
     /** Opened from the phone's own screen, never from a computer. */
     static synchronized void begin() {
+        cancel();
         // Whoever controls the phone must not be able to say yes in the person's place.
         Session.end();
         until = SystemClock.elapsedRealtime() + WINDOW;
         attempts = 0;
     }
 
-    static synchronized void cancel() { settle(false); until = 0; }
+    /** Also takes back a yes that the computer hasn't followed up yet. */
+    static synchronized void cancel() {
+        settle(false);
+        answer = null;
+        until = 0;
+    }
 
     static synchronized boolean open() { return SystemClock.elapsedRealtime() < until; }
 
@@ -48,9 +54,15 @@ final class Pairing {
         return answer = new CompletableFuture<>();
     }
 
-    static synchronized void answered(boolean paired) {
-        answer = null;
-        if (paired) until = 0;
+    static synchronized void drop(CompletableFuture<Boolean> question) { if (answer == question) answer = null; }
+
+    /** Lets the computer in, unless the person has cancelled or the moment has passed since. */
+    static synchronized boolean admit(Context context, CompletableFuture<Boolean> question, String name, String key)
+            throws GeneralSecurityException {
+        if (!open() || answer != question) return false;
+        settings(context).edit().putString("computer", name).putString("key", hash(key)).commit();
+        until = 0;
+        return true;
     }
 
     // MARK: What stays
@@ -61,10 +73,6 @@ final class Pairing {
 
     /** The name of the computer that may come in over Wi-Fi, or null. */
     static String computer(Context context) { return settings(context).getString("computer", null); }
-
-    static void remember(Context context, String name, String key) throws GeneralSecurityException {
-        settings(context).edit().putString("computer", name).putString("key", hash(key)).commit();
-    }
 
     static void forget(Context context) {
         settings(context).edit().clear().commit();

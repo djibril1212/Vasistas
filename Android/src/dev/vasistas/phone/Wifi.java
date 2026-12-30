@@ -151,7 +151,8 @@ final class Wifi implements Runnable {
             limit.cancel(false);
             if (request.has("pair")) pair(secure, request);
             else answer(secure, request);
-        } catch (Exception ignored) {
+        } catch (Exception | StackOverflowError ignored) {
+            // Anyone on the network can send nonsense, or JSON nested without end: it only ends their connection.
         } finally {
             limit.cancel(false);
             close(client);
@@ -202,10 +203,10 @@ final class Wifi implements Runnable {
             long deadline = SystemClock.elapsedRealtime() + 60_000;
             same = answer.get(60, TimeUnit.SECONDS)
                     && new JSONObject(Server.readLine(client, deadline, 4096)).optBoolean("same");
-            if (same) Pairing.remember(context, name, key);
+            same = same && Pairing.admit(context, answer, name, key);
         } catch (TimeoutException nobodyAnswered) {
             // As good as a no.
-        } finally { Pairing.answered(same); }
+        } finally { Pairing.drop(answer); }
         if (same) Server.send(client, new Server.Reply());
         else Server.refuse(client, "refused");
     }

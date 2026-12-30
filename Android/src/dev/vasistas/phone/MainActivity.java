@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -22,6 +23,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.net.InetAddress;
 import java.util.List;
+import java.util.Objects;
 
 /** Says who can see the phone, and holds the switch. The same screen as on an iPhone. */
 public final class MainActivity extends Activity {
@@ -29,6 +31,9 @@ public final class MainActivity extends Activity {
     private final GradientDrawable shape = new GradientDrawable();
     private TextView title, detail;
     private Button action, second;
+    // The code on screen, and since when: a yes only counts for what the person has had time to read.
+    private String shown;
+    private long shownAt;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -111,8 +116,11 @@ public final class MainActivity extends Activity {
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
     private void act() {
-        if (Pairing.question() != null) Pairing.settle(true);
-        else if (Pairing.open()) Pairing.cancel();
+        String[] question = Pairing.question();
+        if (question != null || shown != null) {
+            // This button said Cancel an instant ago.
+            if (question != null && question[1].equals(shown) && SystemClock.elapsedRealtime() - shownAt > 1000) Pairing.settle(true);
+        } else if (Pairing.open()) Pairing.cancel();
         else if (Session.blocked(this)) Session.setBlocked(this, false);
         else if (PhoneService.running()) Session.setBlocked(this, true);
         // In a task of its own: opening Vasistas again must show this screen, not the settings.
@@ -121,7 +129,8 @@ public final class MainActivity extends Activity {
     }
 
     private void actOnWifi() {
-        if (Pairing.question() != null) Pairing.cancel();
+        // The same goes for No, which must not become Forget or a new pairing.
+        if (Pairing.question() != null || shown != null) Pairing.cancel();
         else if (Pairing.computer(this) != null) Pairing.forget(this);
         else Pairing.begin();
         refresh();
@@ -135,6 +144,11 @@ public final class MainActivity extends Activity {
         String[] question = Pairing.question();
         String computer = Pairing.computer(this);
         boolean urgent = false;
+        String code = question == null ? null : question[1];
+        if (!Objects.equals(code, shown)) {
+            shown = code;
+            shownAt = SystemClock.elapsedRealtime();
+        }
         if (question != null) {
             show(title, question[1].substring(0, 3) + " " + question[1].substring(3));
             show(detail, getString(R.string.compare_detail, question[0]));
