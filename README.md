@@ -116,6 +116,12 @@ buttons have not been tried at all. Reports are welcome.
 
 ## Install
 
+**[Download Vasistas 0.3.0](https://github.com/djibril1212/Vasistas/releases/tag/v0.3.0)**,
+an early release: `Vasistas.dmg` for the Mac, `Vasistas.apk` for Android. Drag
+the Mac app onto Applications, then allow it in *System Settings → Privacy &
+Security → Open Anyway*, since it isn't notarized by Apple. Do steps 1 and 2
+below, then use its **Setup** page. To build it yourself instead:
+
 1. Connect the iPhone by cable, unlock it and trust the Mac. Turn on
    *Settings → Privacy & Security → Developer Mode*.
 2. In Xcode, add your Apple account (*Settings → Accounts*). If you never ran
