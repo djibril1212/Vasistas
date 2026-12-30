@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// An Android phone, reached with adb. The Vasistas app on the phone speaks the protocol of the
@@ -41,13 +42,20 @@ public enum Android {
         }
     }
 
+    /// Both ends show they hold the key without saying it: another program may have taken the port.
+    static func proof(_ key: String, _ what: String) -> String {
+        HMAC<SHA256>.authenticationCode(for: Data(what.utf8), using: SymmetricKey(data: Data(key.utf8)))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
     /// Hands the phone the key of a new session and opens the way to it. adb is the only one the app listens to.
     static func connect(_ device: String, token: String) throws {
         guard try run(["shell", "pm", "path", package], on: device).contains("package:") else {
             throw Failure("Vasistas isn't on this phone yet. Install Vasistas.apk, then try again.")
         }
         // Through standard input: other programs on the Mac can read command lines.
-        let answer = try run(["shell"], on: device, input: "am broadcast -n \(package)/.SessionReceiver --es token \(token)\n")
+        let answer = try run(["shell"], on: device, input: "content call --uri content://\(package).session "
+                             + "--method begin --extra token:s:\(token)\n")
         if answer.contains("VASISTAS_SERVICE_OFF") {
             throw Failure("On the phone, open Vasistas and turn it on in Accessibility, then try again.")
         }

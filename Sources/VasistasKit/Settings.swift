@@ -37,6 +37,15 @@ struct Session: Codable, Equatable {
     var address: String?
     var device: String?
     var team: String?
+
+    /// The iPhone is reached through Apple's own encrypted tunnel. Android's way in is a port that
+    /// another program could hold, so there the key itself is never sent: see `Link`.
+    func sign(_ payload: [String: Any]) -> [String: Any] {
+        var payload = payload
+        payload["token"] = token
+        if team == Android.team { payload["handshake"] = true }
+        return payload
+    }
 }
 
 /// Everything Vasistas keeps lives in one private folder, `~/.vasistas`.

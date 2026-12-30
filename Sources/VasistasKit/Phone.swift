@@ -88,7 +88,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     typealias Request = (String, [String: Any], Int) throws -> ([String: Any], Data)
     private let request: Request
 
-    public convenience init(store: Store = Store()) { self.init(store: store, request: Link.request) }
+    public convenience init(store: Store = Store()) { self.init(store: store) { try Link.request($0, $1, timeout: $2) } }
 
     init(store: Store, request: @escaping Request) {
         self.store = store
@@ -116,7 +116,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         let reply: [String: Any]
         do {
             try beforeSending()
-            reply = try request(address, ["cmd": "access", "probe": true, "token": session.token], 2).0
+            reply = try request(address, session.sign(["cmd": "access", "probe": true]), 2).0
         } catch let error as Link.Unreachable where error.refused {
             // The session ended by itself, after 30 idle minutes for instance.
             return store.runnerStopped ? .stopped : .offline
@@ -137,7 +137,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
 
     private func responds(_ session: Session) -> Bool {
         guard let address = session.address else { return false }
-        return (try? request(address, ["cmd": "ping", "token": session.token], 10))?.0["ok"] as? Bool == true
+        return (try? request(address, session.sign(["cmd": "ping"]), 10))?.0["ok"] as? Bool == true
     }
 
     public func start() throws {
@@ -253,7 +253,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             guard let session = store.read(Session.self, "session.json"), let address = session.address else { return }
             let confirmed: Bool
             do {
-                confirmed = try request(address, ["cmd": "stop", "token": session.token], 10).0["ok"] as? Bool == true
+                confirmed = try request(address, session.sign(["cmd": "stop"]), 10).0["ok"] as? Bool == true
             } catch let error as Link.Unreachable where error.refused {
                 confirmed = true // Nothing listens: there is no session left to stop.
             } catch {
@@ -276,10 +276,8 @@ public final class Phone: PhoneControl, @unchecked Sendable {
             guard let session = store.currentSession, let address = session.address else { throw Link.Unreachable() }
             if let expected, expected != session { throw Failure("The iPhone session changed. Try again.") }
             try beforeSending()
-            var payload = payload
-            payload["token"] = session.token
             do {
-                let (header, data) = try request(address, payload, patience)
+                let (header, data) = try request(address, session.sign(payload), patience)
                 if header["error"] as? String == Android.noSession { throw Link.Unreachable() }
                 return (header, data, session)
             } catch let failure as Failure where session.team == Android.team {

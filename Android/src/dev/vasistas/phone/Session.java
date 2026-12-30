@@ -4,7 +4,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /** The key of the current session, in memory only, and the switch the person holds. */
 final class Session {
@@ -24,8 +27,19 @@ final class Session {
         return token != null;
     }
 
-    static synchronized boolean accepts(String key) {
-        return active() && MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8));
+    /** Shows knowledge of the key without saying it. Null once the session is over. */
+    static synchronized String prove(String what) throws GeneralSecurityException {
+        if (!active()) return null;
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(token.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        StringBuilder hex = new StringBuilder();
+        for (byte b : mac.doFinal(what.getBytes(StandardCharsets.UTF_8))) hex.append(String.format("%02x", b));
+        return hex.toString();
+    }
+
+    static boolean accepts(String proof, String what) throws GeneralSecurityException {
+        String expected = prove(what);
+        return expected != null && MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), proof.getBytes(StandardCharsets.UTF_8));
     }
 
     static synchronized void touch() { lastCommand = SystemClock.elapsedRealtime(); }

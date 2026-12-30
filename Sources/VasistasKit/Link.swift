@@ -8,7 +8,8 @@ enum Link {
     /// unlike a phone that is away, asleep or behind a broken tunnel.
     struct Unreachable: Error { var refused = false }
 
-    static func request(_ address: String, _ payload: [String: Any], timeout: Int = 60) throws -> ([String: Any], Data) {
+    static func request(_ address: String, _ payload: [String: Any], timeout: Int = 60,
+                        port: Int = port) throws -> ([String: Any], Data) {
         var hints = addrinfo()
         hints.ai_socktype = SOCK_STREAM
         var found: UnsafeMutablePointer<addrinfo>?
@@ -28,25 +29,50 @@ enum Link {
             throw Unreachable(refused: errno == ECONNREFUSED)
         }
 
-        var message = try JSONSerialization.data(withJSONObject: payload)
-        message.append(0x0A)
-        try message.withUnsafeBytes { bytes in
-            var sent = 0
-            while sent < bytes.count {
-                let count = send(descriptor, bytes.baseAddress! + sent, bytes.count - sent, 0)
-                guard count > 0 else { throw Unreachable() }
-                sent += count
+        var received = Data()
+        func say(_ message: [String: Any]) throws {
+            var line = try JSONSerialization.data(withJSONObject: message)
+            line.append(0x0A)
+            try line.withUnsafeBytes { bytes in
+                var sent = 0
+                while sent < bytes.count {
+                    let count = send(descriptor, bytes.baseAddress! + sent, bytes.count - sent, 0)
+                    guard count > 0 else { throw Unreachable() }
+                    sent += count
+                }
             }
         }
+        var hungUp = false
+        func hear() -> Bool {
+            var chunk = [UInt8](repeating: 0, count: 65_536)
+            let count = recv(descriptor, &chunk, chunk.count, 0)
+            hungUp = count == 0
+            if count > 0 { received.append(contentsOf: chunk[0..<count]) }
+            return count > 0
+        }
 
-        var received = Data()
-        var chunk = [UInt8](repeating: 0, count: 65_536)
+        var payload = payload
+        if payload.removeValue(forKey: "handshake") != nil, let key = payload.removeValue(forKey: "token") as? String {
+            let nonce = UUID().uuidString
+            try say(["hello": nonce])
+            // The command hasn't left yet, so a phone that isn't there is only unreachable.
+            while !received.contains(0x0A) { 
+                guard received.count < 4096, hear() else { throw Unreachable(refused: hungUp) }
+            }
+            guard let reply = try? JSONSerialization.jsonObject(with: received.prefix { $0 != 0x0A }) as? [String: Any],
+                  reply["proof"] as? String == Android.proof(key, "phone:" + nonce),
+                  let theirs = reply["nonce"] as? String else { throw Unreachable(refused: true) }
+            received = Data()
+            let body = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+            try say(["body": body, "proof": Android.proof(key, "computer:" + theirs + ":" + body)])
+        } else {
+            try say(payload)
+        }
+
         while true {
             if let reply = try parse(received) { return reply }
-            let count = recv(descriptor, &chunk, chunk.count, 0)
             // The command may have run, so this is not safe to repeat.
-            guard count > 0 else { throw Failure("The iPhone stopped answering. Check the screen before retrying.") }
-            received.append(contentsOf: chunk[0..<count])
+            guard hear() else { throw Failure("The iPhone stopped answering. Check the screen before retrying.") }
         }
     }
 
