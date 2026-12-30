@@ -22,8 +22,17 @@ public enum SystemGesture: String, CaseIterable {
         case .controlCenter: try phone.swipe(x1: w * 0.95, y1: 2, x2: w * 0.95, y2: h * 0.6)
         case .appSwitcher:
             // Up from the bottom, then resting: lifting at once would only go Home.
-            try phone.swipe(x1: w / 2, y1: h - 1, x2: w / 2, y2: h * 0.55, hold: 0, duration: 0.5, linger: 0.8)
-        case .spotlight: try phone.swipe(x1: w / 2, y1: h * 0.4, x2: w / 2, y2: h * 0.7)
+            try phone.swipe(x1: w / 2, y1: h - 1, x2: w / 2, y2: h * 0.55, hold: 0, duration: 1, linger: 1)
+        case .spotlight:
+            if let search = (try? phone.elements())?.elements.first(where: {
+                $0.kind == "button" && abs(Double($0.x) - w / 2) < w * 0.2 &&
+                    Double($0.y) > h * 0.83 && Double($0.y) < h * 0.95 &&
+                    $0.width >= 40 && Double($0.width) < w * 0.45 && $0.height >= 10 && $0.height < 50
+            }) {
+                try phone.tap(x: Double(search.x), y: Double(search.y))
+            } else {
+                try phone.swipe(x1: w * 0.05, y1: h * 0.15, x2: w * 0.05, y2: h * 0.65)
+            }
         case .back: break
         }
     }
