@@ -21,6 +21,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 "$art/vasistas-art" icon .build/Vasistas.iconset
 iconutil -c icns .build/Vasistas.iconset -o "$app/Contents/Resources/Vasistas.icns"
 cp "$bin/vasistas" "$app/Contents/MacOS/vasistas"
+# The debug notes name the folders of the Mac that built it.
+strip -S "$app/Contents/MacOS/vasistas"
 # The app carries the runner, so it can set up an iPhone without the sources.
 cp -R Runner "$app/Contents/Resources/Runner"
 find "$app/Contents/Resources/Runner" -name xcuserdata -type d -prune -exec rm -rf {} +
@@ -45,13 +47,18 @@ PLIST
 codesign --force --sign - "$app"
 
 if [ "$1" = "--dmg" ]; then
+  if grep -rqaF "$HOME" "$app"; then
+    echo "The app names your home folder, so it isn't fit to give away." >&2
+    exit 1
+  fi
   disk="$(mktemp -d)"
   trap 'rm -rf "$disk"' EXIT
   cp -R "$app" "$disk/Vasistas.app"
   ln -s /Applications "$disk/Applications"
   rm -f .build/Vasistas.dmg
   hdiutil create -quiet -volname Vasistas -srcfolder "$disk" -format UDZO .build/Vasistas.dmg
-  codesign --force --sign - .build/Vasistas.dmg
+  # Not signed on purpose: with a signature Apple doesn't know, macOS refuses to open the
+  # downloaded image. Without one it opens, and only the app has to be allowed.
   echo "Built .build/Vasistas.dmg"
 elif [ "$1" = "--install" ]; then
   mkdir -p "$HOME/Applications"
