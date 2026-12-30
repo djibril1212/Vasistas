@@ -41,7 +41,15 @@ public struct Inspection {
         // point. Filtering first still lets an explicit request for text find its label.
         let targets = matches.filter { !$0.isCaption }
         matches.removeAll { caption in
-            caption.isCaption && targets.contains { control in
+            // Some text views appear both as a value and as a label at the same
+            // position. Keep the named control without promoting values to names.
+            if caption.label.isEmpty {
+                return targets.contains {
+                    $0.kind == caption.kind && $0.x == caption.x && $0.y == caption.y
+                        && $0.label == caption.value && ($0.value.isEmpty || $0.value == caption.value)
+                }
+            }
+            return caption.isCaption && targets.contains { control in
                 control.contains(caption.x, caption.y)
                     && (caption.label == control.label || caption.label == control.value)
                     && (caption.value.isEmpty || caption.value == control.value)

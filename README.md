@@ -194,8 +194,8 @@ Use `phone_screen` for text or icons that the app leaves unnamed.
 
 To tap a single named control, use `vasistas tap --kind button general` or
 `phone_tap` with `{"kind":"button","text":"general"}`. Vasistas reads the
-current labels again and requires one full match of that kind, ignoring case
-and accents. Partial labels and field values cannot trigger the tap.
+current labels twice and requires the same single control in both readings,
+ignoring case and accents. Partial labels and field values cannot trigger the tap.
 The MCP action still returns the screen afterwards.
 
 Vasistas allows up to two seconds for local text recognition per image.

@@ -150,6 +150,25 @@ final class VasistasKitTests: XCTestCase {
         XCTAssertEqual(phone.calls.count, 1)
     }
 
+    func testExactTapRejectsControlsThatMoveOrDisappearDuringNavigation() throws {
+        let tap: [String: Any] = ["text": "Next", "kind": "button"]
+        for move in [true, false] {
+            phone.controls = Controls(elements: [element("button", "Next", 100, 200)], keyboard: false)
+            var reads = 0
+            phone.onElements = { [phone] in
+                reads += 1
+                if reads == 2 {
+                    if move { phone?.controls.elements[0].x += 40 }
+                    else { phone?.controls.elements = [] }
+                }
+            }
+            XCTAssertTrue(try call("phone_tap", tap).failed)
+            XCTAssertEqual(reads, 2)
+        }
+        XCTAssertTrue(phone.calls.isEmpty)
+        XCTAssertEqual(phone.captured, 0)
+    }
+
     func testMalformedLabelCannotBecomeACoordinateTap() throws {
         phone.onElements = { XCTFail("No target should be read") }
         let invalid: [[String: Any]] = [

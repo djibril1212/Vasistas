@@ -185,7 +185,7 @@ enum CLI {
             if rest.first == "--kind" {
                 guard rest.count >= 3 else { throw Failure(help) }
                 let search = try Inspection(query: rest.dropFirst(2).joined(separator: " "), kind: rest[1])
-                let item = try search.target(in: phone.elements())
+                let item = try Navigator(phone: phone).confirmedTarget(for: search)
                 try phone.tap(x: Double(item.x), y: Double(item.y))
             } else if let point = numbers(2) {
                 try phone.tap(x: point[0], y: point[1])

@@ -30,6 +30,23 @@ public struct Navigator {
         public let swipes: Int
     }
 
+    /// During an iOS navigation transition both pages can be in the accessibility
+    /// tree. Confirm the same control twice before handing a point to the caller.
+    public func confirmedTarget(for search: Inspection) throws -> Element {
+        func read() throws -> Element {
+            try check()
+            let controls = try phone.elements()
+            try check()
+            return try search.target(in: controls)
+        }
+        let first = try read()
+        Thread.sleep(forTimeInterval: beat)
+        guard try read() == first else {
+            throw Failure("The control changed while the screen was moving. Inspect it again before tapping.")
+        }
+        return first
+    }
+
     /// The screen once it stops moving, or after a few tries if it never does.
     public func settledScreen(first: TimeInterval? = nil) throws -> Screen {
         Thread.sleep(forTimeInterval: first ?? beat)

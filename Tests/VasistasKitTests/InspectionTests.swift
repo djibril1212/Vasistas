@@ -50,6 +50,14 @@ final class InspectionTests: XCTestCase {
         XCTAssertEqual(report.split(separator: "\n").count, 3)
     }
 
+    func testDuplicateTextViewValueKeepsTheLabelAndPreservesSeparateFields() throws {
+        let field = element("field", "Suggestions Siri")
+        let value = element("field", "", value: "Suggestions Siri")
+        let other = element("field", "", value: "Suggestions Siri", y: 190)
+        let controls = Controls(elements: [value, field, other], keyboard: false)
+        XCTAssertEqual(try Inspection(kind: "field").matches(in: controls), [field, other])
+    }
+
     func testMalformedFiltersDoNotFallBackToListingEverything() {
         XCTAssertThrowsError(try Inspection(kind: "but"))
         XCTAssertThrowsError(try Inspection(query: "\u{200B} "))

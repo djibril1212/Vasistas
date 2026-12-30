@@ -158,9 +158,7 @@ public struct MCPServer {
                 let query = try string("text")
                 if arguments["kind"] != nil {
                     let search = try Inspection(query: query, kind: string("kind"))
-                    let controls = try phone.elements()
-                    try store.requireActive()
-                    let target = try search.target(in: controls)
+                    let target = try navigator.confirmedTarget(for: search)
                     (x, y) = (Double(target.x), Double(target.y))
                 } else {
                     let look = try Look.read(phone.screen(), from: phone, recognize: recognize)
