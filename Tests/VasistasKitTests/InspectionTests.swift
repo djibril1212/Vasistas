@@ -55,5 +55,19 @@ final class InspectionTests: XCTestCase {
         XCTAssertThrowsError(try Inspection(query: "\u{200B} "))
         XCTAssertThrowsError(try Inspection(limit: 0))
         XCTAssertThrowsError(try Inspection(limit: 201))
+        XCTAssertThrowsError(try Inspection(query: String(repeating: "a", count: 2001)))
+    }
+
+    func testTargetRequiresAFullLabelAndConsidersMatchesBeyondTheReportLimit() throws {
+        let wanted = element("button", "L’écran d’accueil")
+        var controls = Controls(elements: [wanted, element("field", "Recherche", value: wanted.label, y: 180),
+                                           element("button", "L’écran d’accueil et plus", y: 240)], keyboard: false)
+        let search = try Inspection(query: "L'ECRAN   d'ACCUEIL", kind: "button", limit: 1)
+        XCTAssertEqual(try search.target(in: controls), wanted)
+        XCTAssertThrowsError(try Inspection(query: "ecran", kind: "button").target(in: controls))
+        XCTAssertThrowsError(try Inspection(query: wanted.label, kind: "field").target(in: controls))
+        XCTAssertThrowsError(try Inspection(query: wanted.label).target(in: controls))
+        controls.elements.append(element("button", wanted.label, y: 320))
+        XCTAssertThrowsError(try search.target(in: controls))
     }
 }

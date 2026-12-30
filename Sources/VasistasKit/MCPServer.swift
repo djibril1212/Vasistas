@@ -134,6 +134,9 @@ public struct MCPServer {
         }
         switch name {
         case "phone_inspect":
+            guard arguments.keys.allSatisfy({ ["query", "kind", "limit"].contains($0) }) else {
+                throw Failure("Use only “query”, “kind” and “limit” to inspect controls.")
+            }
             guard let limit = Int(exactly: try number("limit") ?? 60) else {
                 throw Failure("Use an integer limit between 1 and 200.")
             }
@@ -150,11 +153,21 @@ public struct MCPServer {
             var x = try coordinate("x"), y = try coordinate("y")
             let hold = min(try number("hold") ?? 0, 5)
             let twice = try flag("double")
-            if let query = arguments["text"] as? String, !query.isEmpty {
-                let look = try Look.read(phone.screen(), from: phone, recognize: recognize)
-                try store.requireActive()
-                let word = try look.find(query)
-                (x, y) = (Double(word.x), Double(word.y))
+            if arguments["text"] != nil || arguments["kind"] != nil {
+                guard x == nil, y == nil else { throw Failure("Choose a label or coordinates, not both.") }
+                let query = try string("text")
+                if arguments["kind"] != nil {
+                    let search = try Inspection(query: query, kind: string("kind"))
+                    let controls = try phone.elements()
+                    try store.requireActive()
+                    let target = try search.target(in: controls)
+                    (x, y) = (Double(target.x), Double(target.y))
+                } else {
+                    let look = try Look.read(phone.screen(), from: phone, recognize: recognize)
+                    try store.requireActive()
+                    let word = try look.find(query)
+                    (x, y) = (Double(word.x), Double(word.y))
+                }
             }
             guard let x, let y else { throw Failure("Give either “text” or both “x” and “y”.") }
             try store.requireActive()

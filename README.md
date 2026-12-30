@@ -173,6 +173,7 @@ vasistas autonomy [ask | full]
 vasistas screen [file.jpg] | read
 vasistas inspect [--kind KIND] [--limit N] [TEXT]
 vasistas tap X Y | tap TEXT | swipe X1 Y1 X2 Y2
+vasistas tap --kind KIND LABEL
 vasistas find TEXT | wait TEXT | type TEXT
 vasistas back | home | apps | open BUNDLE | close BUNDLE | url LINK
 vasistas gesture NAME | pinch in|out | rotate WAY | press BUTTON | siri TEXT
@@ -190,6 +191,12 @@ The equivalent MCP call is `phone_inspect` with `{"kind":"button","query":"gener
 It reads only the visible controls iOS names, omits password values and
 returns up to 60 matches by default (1–200). A search can start a session.
 Use `phone_screen` for text or icons that the app leaves unnamed.
+
+To tap a single named control, use `vasistas tap --kind button general` or
+`phone_tap` with `{"kind":"button","text":"general"}`. Vasistas reads the
+current labels again and requires one full match of that kind, ignoring case
+and accents. Partial labels and field values cannot trigger the tap.
+The MCP action still returns the screen afterwards.
 
 Vasistas allows up to two seconds for local text recognition per image.
 If the accurate model stalls, it tries Vision’s fast mode within that time.

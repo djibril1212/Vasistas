@@ -15,6 +15,7 @@ private let commands: [(String, [(String, String)])] = [
     ("Phone", [("screen [file.jpg]", "Save a screenshot and print what is on it"),
                ("inspect [--kind K] [--limit N] [Q]", "Find named controls without a screenshot"),
                ("tap X Y | tap TEXT", "Touch a position or a visible text"),
+               ("tap --kind KIND LABEL", "Touch one exact iOS label of this kind"),
                ("swipe X1 Y1 X2 Y2", "Drag a finger"),
                ("find TEXT", "Scroll down until the text shows"),
                ("read", "Scroll through a list and print all its text"),
@@ -181,8 +182,14 @@ enum CLI {
             if let path = rest.first { try screen.jpeg.write(to: URL(fileURLWithPath: path)) }
             print(try Look.read(screen, from: phone, allowPartial: true).description)
         case "tap":
-            if let point = numbers(2) { try phone.tap(x: point[0], y: point[1], hold: 0, double: false) }
-            else {
+            if rest.first == "--kind" {
+                guard rest.count >= 3 else { throw Failure(help) }
+                let search = try Inspection(query: rest.dropFirst(2).joined(separator: " "), kind: rest[1])
+                let item = try search.target(in: phone.elements())
+                try phone.tap(x: Double(item.x), y: Double(item.y))
+            } else if let point = numbers(2) {
+                try phone.tap(x: point[0], y: point[1])
+            } else {
                 guard !rest.isEmpty else { throw Failure(help) }
                 let word = try Look.read(try phone.screen(), from: phone).find(rest.joined(separator: " "))
                 try phone.tap(x: Double(word.x), y: Double(word.y), hold: 0, double: false)

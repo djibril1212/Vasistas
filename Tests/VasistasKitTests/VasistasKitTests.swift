@@ -127,8 +127,38 @@ final class VasistasKitTests: XCTestCase {
         phone.onElements = { XCTFail("Read phone for invalid inspection") }
         let invalid: [[String: Any]] = [["query": true], ["query": " "], ["kind": "bogus"],
                                          ["kind": NSNull()], ["limit": 0], ["limit": 201],
-                                         ["limit": 1.5], ["limit": true], ["limit": "10"]]
+                                         ["limit": 1.5], ["limit": true], ["limit": "10"], ["text": "Private"]]
         for arguments in invalid { XCTAssertTrue(try call("phone_inspect", arguments).failed) }
+        XCTAssertEqual(phone.captured, 0)
+    }
+
+    func testTypedTargetIsReadAgainAndDistinguishesAFieldFromAButton() throws {
+        phone.controls = Controls(elements: [element("button", "Recherche", 200, 320),
+                                             element("field", "Recherche", 200, 90)], keyboard: false)
+        XCTAssertTrue(try call("phone_inspect", ["query": "recherche"]).text.contains("2 matches"))
+        phone.controls.elements[0].y = 360
+        let tap: [String: Any] = ["text": "recherche", "kind": "button", "double": true]
+        XCTAssertFalse(try call("phone_tap", tap).failed)
+        XCTAssertEqual(phone.calls, ["tap 200.0 360.0 0.0 true"])
+        phone.controls.elements.append(element("button", "Recherche", 200, 450))
+        let before = phone.captured
+        XCTAssertTrue(try call("phone_tap", tap).failed)
+        phone.controls.elements.removeLast()
+        phone.onElements = { [store] in try store?.setPaused(true) }
+        XCTAssertTrue(try call("phone_tap", tap).failed)
+        XCTAssertEqual(phone.captured, before)
+        XCTAssertEqual(phone.calls.count, 1)
+    }
+
+    func testMalformedLabelCannotBecomeACoordinateTap() throws {
+        phone.onElements = { XCTFail("No target should be read") }
+        let invalid: [[String: Any]] = [
+            ["text": false, "x": 4, "y": 2], ["text": "Send", "x": 4, "y": 2],
+            ["kind": "button", "x": 4, "y": 2], ["kind": "field"],
+            ["kind": "unknown", "text": "Send"], ["kind": "button", "text": "  "]
+        ]
+        for tap in invalid { XCTAssertTrue(try call("phone_tap", tap).failed) }
+        XCTAssertTrue(phone.calls.isEmpty)
         XCTAssertEqual(phone.captured, 0)
     }
 
