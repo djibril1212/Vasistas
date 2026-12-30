@@ -428,7 +428,7 @@ final class VasistasKitTests: XCTestCase {
         XCTAssertEqual(phone.calls, ["back", "swipe", "swipe"])
         // Notifications come down from the top, the switcher comes up and rests.
         XCTAssertEqual(phone.drags[0], [80, 2, 80, 600, 0])
-        XCTAssertEqual(phone.drags[1], [200, 799, 200, 440.00000000000006, 0.8])
+        XCTAssertEqual(phone.drags[1], [200, 799, 200, 560, 0.8])
         phone.calls = []
         _ = try call("phone_pinch", ["zoom": "out"])
         _ = try call("phone_type", ["clear": true])

@@ -23,7 +23,7 @@ public enum SystemGesture: String, CaseIterable {
         case .controlCenter: try phone.swipe(x1: w * 0.95, y1: 2, x2: w * 0.95, y2: h * 0.6)
         case .appSwitcher:
             // Up from the bottom, then resting: lifting at once would only go Home.
-            try phone.swipe(x1: w / 2, y1: h - 1, x2: w / 2, y2: h * 0.55, hold: 0, duration: 0.5, linger: 0.8)
+            try phone.swipe(x1: w / 2, y1: h - 1, x2: w / 2, y2: h * 0.7, hold: 0, duration: 0.5, linger: 0.8)
         case .spotlight: try phone.swipe(x1: w / 2, y1: h * 0.4, x2: w / 2, y2: h * 0.7)
         case .back: break
         }

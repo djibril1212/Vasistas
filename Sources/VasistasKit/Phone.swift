@@ -355,9 +355,10 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     }
     public func open(bundle: String) throws { try send(["cmd": "open", "bundle": bundle]) }
     public func close(bundle: String) throws { try send(["cmd": "close", "bundle": bundle]) }
-    /// True when the phone has a button of its own for this, so that no swipe has to imitate it.
+    /// Android has a button of its own for most of these. On an iPhone, the runner looks at what
+    /// the two gestures that easily miss have opened.
     public func perform(_ gesture: SystemGesture) throws -> Bool {
-        guard isAndroid, gesture != .spotlight else { return false }
+        guard isAndroid ? gesture != .spotlight : gesture == .spotlight || gesture == .appSwitcher else { return false }
         try send(["cmd": "gesture", "name": gesture.rawValue])
         return true
     }

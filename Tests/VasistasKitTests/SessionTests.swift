@@ -29,6 +29,28 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(store.currentSession, candidate)
     }
 
+    /// Both easily end up elsewhere, so the iPhone itself checks what they opened.
+    func testSearchAndTheAppSwitcherAreLeftToTheRunner() throws {
+        var sent: [[String: Any]] = []
+        var works = true
+        let phone = Phone(store: store) { _, payload, _ in
+            sent.append(payload)
+            return (works ? ["ok": true, "width": 400.0, "height": 800.0]
+                    : ["ok": false, "error": "Search didn't open."], Data([1]))
+        }
+        for gesture in [SystemGesture.appSwitcher, .spotlight] {
+            sent = []
+            try gesture.perform(on: phone)
+            XCTAssertEqual(sent.map { $0["cmd"] as? String }, ["gesture"])
+            XCTAssertEqual(sent[0]["name"] as? String, gesture.rawValue)
+        }
+        sent = []
+        try SystemGesture.notifications.perform(on: phone)
+        XCTAssertEqual(sent.map { $0["cmd"] as? String }, ["screen", "swipe"])
+        works = false
+        XCTAssertThrowsError(try SystemGesture.spotlight.perform(on: phone))
+    }
+
     func testStartupErrorsIdentifyTheFailingStep() {
         XCTAssertTrue(Phone.explain("VASISTAS_XCTEST_UNAVAILABLE", log: "runner.log").contains("XCTest"))
         XCTAssertTrue(Phone.explain("VASISTAS_LISTENER_FAILED", log: "runner.log").contains("listen"))

@@ -77,10 +77,13 @@ static id Finger(CGPoint start, CGPoint end, double hold, double move, double li
         CGPoint point = CGPointMake(start.x + (end.x - start.x) * done, start.y + (end.y - start.y) * done);
         ((void (*)(id, SEL, CGPoint, double))objc_msgSend)(path, moveTo, point, hold + move * done);
     }
-    if (linger > 0) {
-        ((void (*)(id, SEL, CGPoint, double))objc_msgSend)(path, moveTo, end, hold + move + linger);
+    // A resting finger still trembles. Without that, iOS remembers only the speed it came with.
+    int rests = (int)ceil(linger * 30);
+    for (int rest = 1; rest <= rests; rest++) {
+        CGPoint point = CGPointMake(end.x, end.y + (rest % 2 && rest < rests ? 0.5 : 0));
+        ((void (*)(id, SEL, CGPoint, double))objc_msgSend)(path, moveTo, point, hold + move + linger * rest / rests);
     }
-    ((void (*)(id, SEL, double))objc_msgSend)(path, lift, MAX(0.05, hold + move + linger));
+    ((void (*)(id, SEL, double))objc_msgSend)(path, lift, MAX(0.05, hold + move + linger + 0.001)); // never before the last step
     return path;
 }
 

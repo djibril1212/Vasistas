@@ -9,15 +9,60 @@ enum Elements {
         .textView: "field", .secureTextField: "password", .switch: "switch", .link: "link",
         .image: "image", .icon: "icon", .cell: "row", .slider: "slider"]
 
-    /// The back button of the navigation bar in front, if there is one: UIKit names it.
-    static func backButton(_ roots: [XCUIElementSnapshot]) -> CGPoint? {
+    private static func first(_ roots: [XCUIElementSnapshot],
+                              where matches: (XCUIElementSnapshot) -> Bool) -> XCUIElementSnapshot? {
         for node in roots {
-            if node.identifier == "BackButton", node.frame.width > 0 {
-                return CGPoint(x: node.frame.midX, y: node.frame.midY)
-            }
-            if let found = backButton(node.children) { return found }
+            if matches(node) { return node }
+            if let found = first(node.children, where: matches) { return found }
         }
         return nil
+    }
+
+    private static func middle(_ node: XCUIElementSnapshot?) -> CGPoint? {
+        node.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+    }
+
+    /// The back button of the navigation bar in front, if there is one: UIKit names it.
+    static func backButton(_ roots: [XCUIElementSnapshot]) -> CGPoint? {
+        middle(first(roots) { $0.identifier == "BackButton" && $0.frame.width > 0 })
+    }
+
+    // What the Home Screen calls its own parts, whatever the language.
+
+    static func showsSwitcher(_ roots: [XCUIElementSnapshot]) -> Bool {
+        first(roots) { $0.identifier.hasPrefix("AppSwitcher") || $0.identifier.hasPrefix("SBSwitcher") } != nil
+    }
+
+    /// Search takes the keyboard as it opens. Nothing else does on the Home Screen.
+    static func showsSearch(_ roots: [XCUIElementSnapshot]) -> Bool {
+        first(roots) { $0.identifier == "SpotlightSearchField" } != nil
+            || (homeScreen(roots) != nil && VasistasFocusedLength(roots) >= 0)
+    }
+
+    static func homeScreen(_ roots: [XCUIElementSnapshot]) -> XCUIElementSnapshot? {
+        first(roots) { $0.identifier == "Home screen icons" }
+    }
+
+    static func searchPill(_ roots: [XCUIElementSnapshot]) -> CGPoint? {
+        middle(first(roots) { $0.identifier == "spotlight-pill" && $0.frame.width > 0 })
+    }
+
+    /// Where a finger can pull the Home Screen down without landing on a widget, which may scroll.
+    static func clearOfWidgets(_ roots: [XCUIElementSnapshot], in size: CGSize) -> CGPoint {
+        var widgets: [CGRect] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            // An app takes one place of four across, a widget at least two.
+            if node.elementType == .icon, node.frame.width > size.width * 0.3 { widgets.append(node.frame) }
+            node.children.forEach(walk)
+        }
+        roots.forEach(walk)
+        for y in stride(from: 0.4, through: 0.65, by: 0.05) {
+            for x in [0.5, 0.02, 0.98] {
+                let point = CGPoint(x: size.width * x, y: size.height * y)
+                if !widgets.contains(where: { $0.contains(point) }) { return point }
+            }
+        }
+        return CGPoint(x: size.width / 2, y: size.height * 0.4)
     }
 
     static func describe(_ roots: [XCUIElementSnapshot]) -> [String: Any] {

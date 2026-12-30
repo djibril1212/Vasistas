@@ -193,6 +193,12 @@ final class VasistasRunner: XCTestCase {
             return report(typed.isEmpty ? nil : VasistasType(typed))
         case "home":
             XCUIDevice.shared.press(.home)
+        case "gesture":
+            switch text("name") {
+            case "app_switcher": return report(openSwitcher())
+            case "spotlight": return report(openSearch())
+            default: return report("Unknown gesture.")
+            }
         case "press":
             return report(press(text("button")))
         case "rotate":
@@ -221,6 +227,55 @@ final class VasistasRunner: XCTestCase {
             return report("Unknown command.")
         }
         return ([:], Data())
+    }
+
+    /// Looks at the screen until `done`, for as long as an animation may take.
+    private func appears(within seconds: TimeInterval = 1.5, _ done: ([XCUIElementSnapshot]) -> Bool) -> Bool {
+        let deadline = Date(timeIntervalSinceNow: seconds)
+        repeat {
+            if done(snapshots) { return true }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        } while Date() < deadline
+        return false
+    }
+
+    /// Up from the bottom edge, then resting. From an app, going as far as the middle of the screen
+    /// means Home. The exact limit depends on the iPhone, so what came of it is checked.
+    private func openSwitcher() -> String? {
+        if Elements.showsSwitcher(snapshots) { return nil }
+        for (height, move, linger) in [(0.7, 0.6, 0.8), (0.8, 0.8, 1.2), (0.6, 1.0, 1.2)] {
+            let size = XCUIScreen.main.screenshot().image.size
+            let turned = upright(size)
+            if let failure = VasistasTouch(turned(CGPoint(x: size.width / 2, y: size.height - 1)),
+                                           turned(CGPoint(x: size.width / 2, y: size.height * height)),
+                                           0, move, linger) { return failure }
+            if appears(Elements.showsSwitcher) { return nil }
+        }
+        return "The app switcher didn't open. Look at the screen before retrying."
+    }
+
+    private func openSearch() -> String? {
+        if Elements.showsSearch(snapshots) { return nil }
+        // Going Home from an app returns to the page it was opened from, a second time to the first.
+        for _ in 0..<2 {
+            XCUIDevice.shared.press(.home)
+            var home: [XCUIElementSnapshot] = []
+            guard appears(within: 3, { home = $0; return Elements.homeScreen($0) != nil }) else { continue }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.4))
+            let size = XCUIScreen.main.screenshot().image.size
+            let turned = upright(size)
+            if let pill = Elements.searchPill(home) {
+                if let failure = VasistasTouch(turned(pill), turned(pill), 0, 0, 0) { return failure }
+                if appears(Elements.showsSearch) { return nil }
+            }
+            // The button can be turned off in Settings. A pull works too, but a widget under the
+            // finger would keep it for itself.
+            let start = Elements.clearOfWidgets(home, in: size)
+            if let failure = VasistasTouch(turned(start), turned(CGPoint(x: start.x, y: start.y + size.height * 0.3)),
+                                           0, 0.25, 0) { return failure }
+            if appears(Elements.showsSearch) { return nil }
+        }
+        return "Search didn't open. Look at the screen before retrying."
     }
 
     private func press(_ name: String) -> String? {
