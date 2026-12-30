@@ -70,6 +70,22 @@ public struct Store {
         }
         return config
     }
+
+    /// Where to build the runner from. Xcode writes next to the project it opens, which would
+    /// break the signature of the app that carries it, so an app's copy is built from here.
+    func runnerSources(_ config: Config) throws -> URL {
+        let sources = URL(fileURLWithPath: config.runner)
+        guard sources.pathComponents.contains(where: { $0.hasSuffix(".app") }) else { return sources }
+        guard FileManager.default.fileExists(atPath: sources.appendingPathComponent("Runner.swift").path) else {
+            throw Failure("Vasistas was moved. Open it and choose Set Up This iPhone again.")
+        }
+        // Copied each time, dates included: an updated app brings its runner, an unchanged one rebuilds nothing.
+        let copy = try url("Runner")
+        if FileManager.default.fileExists(atPath: copy.path) { try FileManager.default.removeItem(at: copy) }
+        try FileManager.default.copyItem(at: sources, to: copy)
+        return copy
+    }
+
     func withRunnerLock(_ body: () throws -> Void) throws {
         let lock = Darwin.open(try url("start.lock").path, O_CREAT | O_RDWR, 0o600)
         guard lock >= 0 else { throw Failure("Cannot open the runner lock.") }

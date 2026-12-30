@@ -1,16 +1,22 @@
 #!/bin/sh
 # Builds Vasistas.app, with its icon, in .build/. `--install` also copies it to ~/Applications.
+# `--dmg` makes .build/Vasistas.dmg instead, for Apple and Intel chips, to give to someone else.
 set -eu
 cd "$(dirname "$0")/.."
 
-swift build -c release --product vasistas
+set -- "${1:-}"
+chips=
+[ "$1" != --dmg ] || chips="--arch arm64 --arch x86_64"
+# shellcheck disable=SC2086 # Several words on purpose.
+swift build -c release $chips --product vasistas
 swift build -c release --product vasistas-art
-bin="$(swift build -c release --show-bin-path)"
+bin="$(swift build -c release $chips --show-bin-path)"
+art="$(swift build -c release --show-bin-path)"
 app=".build/Vasistas.app"
 
 rm -rf "$app" .build/Vasistas.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-"$bin/vasistas-art" icon .build/Vasistas.iconset
+"$art/vasistas-art" icon .build/Vasistas.iconset
 iconutil -c icns .build/Vasistas.iconset -o "$app/Contents/Resources/Vasistas.icns"
 cp "$bin/vasistas" "$app/Contents/MacOS/vasistas"
 # The app carries the runner, so it can set up an iPhone without the sources.
@@ -34,7 +40,16 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 codesign --force --sign - "$app"
 
-if [ "${1:-}" = "--install" ]; then
+if [ "$1" = "--dmg" ]; then
+  disk="$(mktemp -d)"
+  trap 'rm -rf "$disk"' EXIT
+  cp -R "$app" "$disk/Vasistas.app"
+  ln -s /Applications "$disk/Applications"
+  rm -f .build/Vasistas.dmg
+  hdiutil create -quiet -volname Vasistas -srcfolder "$disk" -format UDZO .build/Vasistas.dmg
+  codesign --force --sign - .build/Vasistas.dmg
+  echo "Built .build/Vasistas.dmg"
+elif [ "$1" = "--install" ]; then
   mkdir -p "$HOME/Applications"
   rm -rf "$HOME/Applications/Vasistas.app"
   cp -R "$app" "$HOME/Applications/Vasistas.app"

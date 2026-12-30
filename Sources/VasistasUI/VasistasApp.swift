@@ -156,6 +156,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = ImageRenderer(content: IconArt()).nsImage
         }
         NSApp.activate()
+        if Self.isTemporary(Bundle.main.bundleURL) { askToMove() }
+    }
+
+    /// Inside the disk image, or in the hidden read-only place macOS runs a fresh download from.
+    /// Agents and Setup would remember a path that is gone the next day.
+    static func isTemporary(_ app: URL) -> Bool {
+        app.pathExtension == "app" && (try? app.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
+    }
+
+    private func askToMove() {
+        let alert = NSAlert()
+        alert.messageText = "Move Vasistas to Applications"
+        alert.informativeText = "Drag Vasistas onto the Applications folder, then open it from there."
+        alert.addButton(withTitle: "Quit")
+        alert.runModal()
+        NSApp.terminate(nil)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

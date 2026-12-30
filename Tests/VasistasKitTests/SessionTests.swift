@@ -107,4 +107,23 @@ final class SessionTests: XCTestCase {
             return "sensitive"
         }) { XCTAssertTrue($0.localizedDescription.contains("session changed")) }
     }
+
+    /// Xcode writes beside the project it opens. The app's own copy is signed and must stay untouched.
+    func testRunnerCarriedByTheAppIsBuiltFromACopy() throws {
+        let files = FileManager.default
+        let carried = store.folder.appendingPathComponent("Vasistas.app/Contents/Resources/Runner")
+        try files.createDirectory(at: carried, withIntermediateDirectories: true)
+        let source = carried.appendingPathComponent("Runner.swift")
+        try Data("old".utf8).write(to: source)
+        let config = Config(device: "phone", team: "TEAM", runner: carried.path)
+
+        let copy = try store.runnerSources(config)
+        XCTAssertNotEqual(copy.path, carried.path)
+        try Data("new".utf8).write(to: source)
+        XCTAssertEqual(try String(contentsOf: store.runnerSources(config).appendingPathComponent("Runner.swift"), encoding: .utf8), "new")
+
+        try files.removeItem(at: carried)
+        XCTAssertThrowsError(try store.runnerSources(config))
+        XCTAssertEqual(try store.runnerSources(Config(device: "phone", team: "TEAM", runner: "/code/Runner")).path, "/code/Runner")
+    }
 }

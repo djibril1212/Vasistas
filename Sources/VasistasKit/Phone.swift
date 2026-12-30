@@ -147,7 +147,8 @@ public final class Phone: PhoneControl, @unchecked Sendable {
     private func launch() throws {
         if isRunning { return }
         let config = try store.config()
-        let project = URL(fileURLWithPath: config.runner).appendingPathComponent("VasistasRunner.xcodeproj").path
+        let sources = try store.runnerSources(config)
+        let project = sources.appendingPathComponent("VasistasRunner.xcodeproj").path
         let destination = ["-project", project, "-scheme", "VasistasRunner", "-destination", "id=" + config.device,
                            "-derivedDataPath", derivedData.path]
         log("Preparing the runner on the iPhone…")
@@ -157,7 +158,7 @@ public final class Phone: PhoneControl, @unchecked Sendable {
         try (build.text + build.errors).write(to: try store.url("build.log"), atomically: true, encoding: .utf8)
         guard build.status == 0 else { throw Failure(Self.explain(build.text + build.errors, log: "build.log")) }
         let host = derivedData.appendingPathComponent("Build/Products/Debug-iphoneos/VasistasRunner-Runner.app")
-        try RunnerApp.prepare(host, sources: URL(fileURLWithPath: config.runner))
+        try RunnerApp.prepare(host, sources: sources)
 
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
