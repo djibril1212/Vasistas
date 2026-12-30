@@ -206,7 +206,9 @@ enum CLI {
         case "clipboard":
             if rest.isEmpty { print(try phone.readClipboard()) }
             else { try phone.writeClipboard(rest.joined(separator: " ")) }
-        default: print(help)
+        case nil, "help", "--help", "-h": print(help)
+        // A mistyped command must not look like a success to a script or an agent.
+        default: throw Failure("Unknown command “\(arguments[0])”. Run `vasistas help` for the list.")
         }
     }
 
