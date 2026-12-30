@@ -47,9 +47,10 @@ agent doesn't have to ask.
 (`vasistas view` opens the same thing from the Terminal):
 
 - **iPhone**: the live screen. Click to tap, drag to swipe, type and paste from
-  your keyboard. Home, back, app switcher, rotation and both clipboards are in
-  the toolbar and the menu bar. Press **⌘O** to search installed apps by name
-  or bundle identifier. Choose a result with the arrow keys and press Return
+  your keyboard. Back, home, app switcher, rotation and pause float under the
+  screen, both clipboards are in the toolbar, and everything is also in the
+  menu bar. Press **⌘O** to search installed apps by name or bundle identifier.
+  Choose a result with the arrow keys and press Return
   to open it. The list is discarded when the picker closes.
 - **Find on iPhone** (⌘F) highlights named controls in a still copy of the
   mirror. Search stays on your Mac. Move between results with ↑ and ↓,
@@ -61,6 +62,10 @@ agent doesn't have to ask.
 
 The screen refreshes a few times a second; it is not a video stream, and there
 is no sound.
+
+Vasistas follows your Mac's light or dark appearance. It uses Liquid Glass on
+macOS 26 and iOS 26 or later when built with Xcode 26 or later, and the
+standard look everywhere else.
 
 Open **Vasistas** on your iPhone to check whether a session is active.
 The panel follows the phone’s language (English or French) and text size.
@@ -237,6 +242,7 @@ none. State and logs are in `~/.vasistas`.
 ```sh
 swift test
 swift run vasistas-art readme docs/assets   # redraw the pictures above
+swift run vasistas-art pages /tmp/pages      # every page and sheet, light and dark
 ```
 
 For an end-to-end check, choose a dedicated iPhone simulator in Xcode,
