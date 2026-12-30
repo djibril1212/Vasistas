@@ -1,16 +1,13 @@
 import SwiftUI
 
-/// Black paper, white ink, and one spectrum kept for the moments an agent is at work.
+/// The app uses the system's own colours and follows light and dark. These are for the brand's
+/// pictures, plus one spectrum kept for the moments an agent is at work.
 public enum Theme {
     public static let paper = Color.black
     public static let ink = Color.white
     public static let muted = Color(white: 0.62)
-    public static let faint = Color(white: 0.40)
     public static let panel = Color(white: 0.065)
-    public static let raised = Color(white: 0.12)
     public static let rule = Color(white: 0.15)
-    public static let good = Color(red: 0.38, green: 0.93, blue: 0.62)
-    public static let bad = Color(red: 1.0, green: 0.42, blue: 0.42)
 
     public static let spectrum: [Color] = [
         Color(red: 1.00, green: 0.82, blue: 0.36), Color(red: 1.00, green: 0.47, blue: 0.32),

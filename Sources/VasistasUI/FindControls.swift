@@ -53,7 +53,8 @@ struct FindControls: View {
                         }
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                        .padding(14).frame(width: 248).background(Theme.paper)
+                        .padding(14).frame(width: 248)
+                        .background { Ambience(image: snapshot.image) }
                         Divider()
                         results
                     }
@@ -79,7 +80,6 @@ struct FindControls: View {
             }.padding(14)
         }
         .frame(width: 610, height: 484)
-        .background(Theme.panel)
         .onAppear(perform: refresh)
         .onExitCommand { dismiss() }
         .onChange(of: query) { filter() }

@@ -1,35 +1,25 @@
 import SwiftUI
 import VasistasKit
 
-/// A pane that opens with a two-tone headline and holds cards.
-struct Pane<Content: View>: View {
-    let first: String
-    let second: String
-    @ViewBuilder let content: Content
+/// The top of a settings page: what it is about, in a symbol and a sentence.
+struct PageIntro: View {
+    let symbol: String
+    let title: String
+    let detail: String
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Headline(first, second, size: 30).padding(.bottom, 14)
-                content
-            }
-            .frame(maxWidth: 620, alignment: .leading)
-            .padding(32)
-            .frame(maxWidth: .infinity)
+        VStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 60, height: 60)
+                .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .accessibilityHidden(true)
+            Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 400)
         }
-        .background(Theme.paper)
-    }
-}
-
-struct Card<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.rule))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
     }
 }
 
@@ -42,27 +32,30 @@ struct AgentsView: View {
     @State private var problem: String?
 
     var body: some View {
-        Pane(first: "Give your agents", second: "a phone.") {
-            ForEach(Agent.allCases) { agent in
-                Card { row(agent) }
+        Form {
+            Section {
+                PageIntro(symbol: "sparkles", title: "Agents",
+                          detail: "Let the coding agents on this Mac see and use your iPhone.")
             }
-            Card {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.state.autonomous ? "Agents act without asking" : "Agents ask before sensitive actions")
-                            .font(.headline)
-                        Text(model.state.autonomous
-                             ? "They can send, delete and change things on their own."
-                             : "Sending, buying, deleting and posting wait for your word.")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+            Section("On This Mac") {
+                ForEach(Agent.allCases) { row($0) }
+            }
+            Section {
+                LabeledContent {
                     SettingsLink { Text("Change…") }
+                } label: {
+                    Text(model.state.autonomous ? "Agents act without asking" : "Agents ask before sensitive actions")
+                    Text(model.state.autonomous
+                         ? "They can send, delete and change things on their own."
+                         : "They are told to wait for your word before sending, buying, deleting or posting.")
                 }
+            } footer: {
+                Text("Any other agent that speaks MCP can run “\(model.command) mcp”.")
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("Any other agent that speaks MCP can run “\(model.command) mcp”.")
-                .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }
+        .formStyle(.grouped)
         .navigationTitle("Agents")
         .task { refresh() }
         .alert("Couldn't connect", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
@@ -73,28 +66,29 @@ struct AgentsView: View {
     }
 
     private func row(_ agent: Agent) -> some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(agent.name).font(.headline)
-                if connected.contains(agent) {
-                    Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.good)
-                } else {
-                    Text(installed.contains(agent) ? "Not connected" : "Not found on this Mac").foregroundStyle(.secondary)
+        LabeledContent {
+            HStack {
+                Button("Copy Setup") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(agent.instructions(command: model.command), forType: .string)
+                    model.notify("Copied.")
+                }
+                .help(agent.instructions(command: model.command))
+                if installed.contains(agent) && !connected.contains(agent) {
+                    Button(busy == agent ? "Connecting…" : "Connect") { connect(agent) }
+                        .mainButton()
+                        .disabled(busy != nil)
                 }
             }
-            Spacer()
-            Button("Copy Setup") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(agent.instructions(command: model.command), forType: .string)
-                model.notify("Copied.")
-            }
-            .help(agent.instructions(command: model.command))
-            if installed.contains(agent) && !connected.contains(agent) {
-                Button(busy == agent ? "Connecting…" : "Connect") { connect(agent) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.ink)
-                    .foregroundStyle(Theme.paper)
-                    .disabled(busy != nil)
+        } label: {
+            Text(agent.name)
+            if connected.contains(agent) {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Text("Connected")
+                }
+            } else {
+                Text(installed.contains(agent) ? "Not connected" : "Not found on this Mac")
             }
         }
     }
@@ -129,54 +123,58 @@ struct SetupView: View {
     @State private var problem: String?
 
     var body: some View {
-        Pane(first: "Set up once,", second: "then just plug in.") {
-            Card {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(checks) { check in
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Image(systemName: check.ok ? "checkmark.circle.fill" : "circle.dashed")
-                                .foregroundStyle(check.ok ? Theme.good : Theme.muted)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(check.name)
-                                if !check.ok {
-                                    Text(check.fix).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                                }
+        Form {
+            Section {
+                PageIntro(symbol: "iphone.gen3", title: "Set Up Your iPhone",
+                          detail: "Unlock it, turn on Developer Mode in Settings → Privacy & Security, and connect it by cable the first time.")
+            }
+            Section {
+                ForEach(checks) { check in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: check.ok ? "checkmark.circle.fill" : "exclamationmark.circle")
+                            .foregroundStyle(check.ok ? AnyShapeStyle(.green) : AnyShapeStyle(.orange))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(check.name)
+                            if !check.ok {
+                                Text(check.fix).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                             }
                         }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityValue(check.ok ? "Done" : "Missing")
                     }
-                    if checking { ProgressView().controlSize(.small) }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(check.ok ? "Done" : "Missing")
+                }
+                if checks.isEmpty { Text(checking ? "Checking…" : "Not checked yet").foregroundStyle(.secondary) }
+            } header: {
+                HStack {
+                    Text("Checklist")
+                    if checking { ProgressView().controlSize(.mini) }
                 }
             }
             if devices.count > 1 || teams.count > 1 {
-                Card {
-                    Form {
-                        if devices.count > 1 {
-                            Picker("iPhone", selection: $device) {
-                                ForEach(devices, id: \.udid) { Text($0.name).tag($0.udid) }
-                            }
+                Section {
+                    if devices.count > 1 {
+                        Picker("iPhone", selection: $device) {
+                            ForEach(devices, id: \.udid) { Text($0.name).tag($0.udid) }
                         }
-                        if teams.count > 1 {
-                            Picker("Signing team", selection: $team) {
-                                ForEach(teams, id: \.self) { Text($0).tag($0) }
-                            }
+                    }
+                    if teams.count > 1 {
+                        Picker("Signing team", selection: $team) {
+                            ForEach(teams, id: \.self) { Text($0).tag($0) }
                         }
                     }
                 }
             }
-            HStack {
-                Button("Set Up This iPhone", action: configure)
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.ink)
-                    .foregroundStyle(Theme.paper)
-                Button("Check Again") { Task { await refresh() } }.disabled(checking)
-                Spacer()
-                RunnerButton(model: model)
+            Section {} footer: {
+                HStack {
+                    RunnerButton(model: model)
+                    Spacer()
+                    Button("Check Again") { Task { await refresh() } }.disabled(checking)
+                    Button("Set Up This iPhone", action: configure).mainButton()
+                }
+                .controlSize(.large)
             }
-            Text("Unlock the iPhone, turn on Developer Mode in Settings → Privacy & Security, and connect it by cable the first time.")
-                .font(.callout).foregroundStyle(.secondary)
         }
+        .formStyle(.grouped)
         .navigationTitle("Setup")
         .task { await refresh() }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in

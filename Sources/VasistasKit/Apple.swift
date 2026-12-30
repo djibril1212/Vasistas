@@ -8,6 +8,7 @@ public struct Device: Equatable {
 public struct App: Equatable {
     public let name: String
     public let bundle: String
+    public init(name: String, bundle: String) { (self.name, self.bundle) = (name, bundle) }
 }
 
 /// Thin wrappers around the developer tools that ship with Xcode.

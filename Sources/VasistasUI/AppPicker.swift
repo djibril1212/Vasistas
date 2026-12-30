@@ -104,7 +104,6 @@ struct AppPicker: View {
             }.padding(14)
         }
         .frame(width: 440, height: 440)
-        .background(Theme.panel)
         .onChange(of: query) { _, term in
             selection = AppSearch.matches(apps ?? [], query: term).first?.bundle
         }

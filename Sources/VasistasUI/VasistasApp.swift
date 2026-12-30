@@ -22,8 +22,10 @@ public struct MainView: View {
     @State private var section: Place?
     @AppStorage("inspector") private var inspector = true
 
-    public init(model: AppModel) {
+    /// `page` names the pane to open, for pictures of the app.
+    public init(model: AppModel, page: String? = nil) {
         self.model = model
+        if let page { _section = State(initialValue: Place(rawValue: page)); return }
         // Nothing set up yet: start where that is done.
         _section = State(initialValue: model.runner != nil && (try? model.store.config()) == nil ? .setup : .phone)
     }
@@ -34,15 +36,6 @@ public struct MainView: View {
                 Label(item.rawValue, systemImage: item.symbol).tag(item)
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 190, max: 240)
-            .safeAreaInset(edge: .top) {
-                HStack(spacing: 8) {
-                    Mark(size: 26)
-                    Text("Vasistas").font(.system(size: 15, weight: .semibold)).tracking(-0.3)
-                    Spacer()
-                }
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .accessibilityHidden(true)
-            }
         } detail: {
             switch section ?? .phone {
             case .phone: PhoneView(model: model, inspector: $inspector)
@@ -159,7 +152,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Run from a terminal there is no bundle, so these have to be said.
         NSApp.setActivationPolicy(.regular)
-        NSApp.appearance = NSAppearance(named: .darkAqua)
         if Bundle.main.bundleIdentifier == nil {
             NSApp.applicationIconImage = ImageRenderer(content: IconArt()).nsImage
         }

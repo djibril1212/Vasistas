@@ -11,15 +11,16 @@ struct PhoneView: View {
     private var state: PhoneState { model.state }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        VStack(spacing: 18) {
             PhoneFrame(image: state.image, points: state.points, ripples: state.ripples,
                        working: state.working, dimmed: state.connection != .live && state.image != nil,
                        animated: true, gesture: touch)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(28)
-            message
+                .overlay(alignment: .bottom) { message }
+            controls
         }
-        .background(Theme.paper)
+        .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 22)
+        .background { Ambience(image: state.image).ignoresSafeArea() }
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
@@ -33,6 +34,8 @@ struct PhoneView: View {
         .navigationTitle("iPhone")
         .navigationSubtitle(state.summary)
         .toolbar { toolbar }
+        // The backdrop runs up to the top edge, behind the glass buttons.
+        .background(ClearTitleBar())
         .sheet(isPresented: $model.showingApps, onDismiss: { focused = true }) {
             AppPicker(model: model)
         }
@@ -58,7 +61,6 @@ struct PhoneView: View {
             VStack(spacing: 10) {
                 Text(text)
                     .font(.callout)
-                    .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
                 if state.notice == nil && !model.changingRunner {
@@ -66,41 +68,60 @@ struct PhoneView: View {
                     else { Button("Try Again", action: model.retry) }
                 }
             }
-            .padding(14)
-            .background(Theme.panel.opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.rule))
+            .padding(.horizontal, 20).padding(.vertical, 16)
+            .glassSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .frame(maxWidth: 340)
             .padding(24)
             .transition(.opacity)
         }
     }
 
+    /// What the phone's own buttons and gestures would do, within reach of the pointer.
+    private var controls: some View {
+        GlassGroup {
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    Button { model.gesture(.back) } label: { Label("Back", systemImage: "chevron.backward") }
+                        .help("Back (⌘[)")
+                    Button(action: model.home) { Label("Home", systemImage: "house") }
+                        .help("Home Screen (⇧⌘H)")
+                    Button { model.gesture(.appSwitcher) } label: { Label("App Switcher", systemImage: "square.on.square") }
+                        .help("App Switcher (⌃⌘H)")
+                    Button(action: model.rotate) { Label("Rotate", systemImage: "rotate.right") }
+                        .help("Turn the iPhone (⌘→)")
+                }
+                .disabled(!model.canControl || model.showingSheet)
+                .padding(5)
+                .glassSurface(in: Capsule())
+
+                Button { [paused = state.paused] in model.setPaused(!paused) } label: {
+                    Label(state.paused ? "Allow Agents" : "Pause Agents",
+                          systemImage: state.paused ? "play.fill" : "pause.fill")
+                }
+                .help(state.paused ? "Allow agents again (⌘.)" : "Cut off agents (⌘.)")
+                .padding(5)
+                .glassSurface(in: Circle(), tint: state.paused ? .orange : nil)
+            }
+            .buttonStyle(BarButtonStyle())
+        }
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             Group {
-                Button { model.gesture(.back) } label: { Label("Back", systemImage: "chevron.backward") }
-                    .help("Back (⌘[)")
-                Button(action: model.home) { Label("Home", systemImage: "house") }
-                    .help("Home Screen (⇧⌘H)")
-                Button { model.gesture(.appSwitcher) } label: { Label("App Switcher", systemImage: "square.on.square") }
-                    .help("App Switcher (⌃⌘H)")
                 Button { model.showingApps = true } label: { Label("Open App", systemImage: "square.grid.2x2") }
                     .help("Open an iPhone app (⌘O)")
                 Button { model.showingFind = true } label: { Label("Find on iPhone", systemImage: "magnifyingglass") }
                     .help("Find on the current iPhone screen (⌘F)")
-                Button(action: model.rotate) { Label("Rotate", systemImage: "rotate.right") }
-                    .help("Turn the iPhone (⌘→)")
                 Menu {
                     Button("Copy Mac Clipboard to iPhone", action: model.sendClipboard)
                     Button("Copy iPhone Clipboard to Mac", action: model.fetchClipboard)
                 } label: { Label("Clipboard", systemImage: "doc.on.clipboard") }
                     .help("Move text between the Mac and the iPhone")
             }.disabled(!model.canControl || model.showingSheet)
-            Button { [paused = state.paused] in model.setPaused(!paused) } label: {
-                Label(state.paused ? "Allow Agents" : "Pause Agents",
-                      systemImage: state.paused ? "play.fill" : "pause.fill")
-            }
-            .help(state.paused ? "Allow agents again (⌘.)" : "Cut off agents (⌘.)")
+        }
+        ToolbarGap()
+        ToolbarItem(placement: .primaryAction) {
             Button { inspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
                 .help("Show what agents do (⌥⌘I)")
         }
@@ -145,34 +166,26 @@ struct Inspector: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Headline(model.state.headline.0, model.state.headline.1, size: 22)
-            Text(model.state.autonomous ? "Agents act without asking." : "Agents ask before sensitive actions.")
-                .font(.caption)
-                .foregroundStyle(model.state.autonomous ? Theme.spectrum[0] : Theme.muted)
-                .padding(.top, 10)
-            Text("Recent activity")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.top, 24)
-            Divider().padding(.top, 6)
-            if model.state.activities.isEmpty {
-                Text("What your agent does shows up here.")
-                    .font(.callout).foregroundStyle(.secondary).padding(.top, 12)
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(model.state.activities.reversed()) { item in
-                            ActivityRow(item: item, now: model.state.now)
-                        }
-                    }
-                    .padding(.top, 6)
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.state.headline.0 + " " + model.state.headline.1).font(.title3.weight(.semibold))
+                    Text(model.state.autonomous ? "Agents act without asking." : "Agents ask before sensitive actions.")
+                        .font(.callout)
+                        .foregroundStyle(model.state.autonomous ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                 }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+            }
+            Section("Recent Activity") {
+                if model.state.activities.isEmpty {
+                    Text("What your agent does shows up here.").foregroundStyle(.secondary)
+                }
+                ForEach(model.state.activities.reversed()) { ActivityRow(item: $0, now: model.state.now) }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(18)
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
     }
 }
 

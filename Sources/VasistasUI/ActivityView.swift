@@ -9,9 +9,9 @@ struct ActivityRow: View {
         HStack(spacing: 10) {
             Image(systemName: item.failed ? "exclamationmark" : item.kind.symbol)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(item.failed ? Theme.bad : Theme.ink)
-                .frame(width: 24, height: 24)
-                .background(Theme.raised, in: Circle())
+                .foregroundStyle(item.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+                .frame(width: 26, height: 26)
+                .background(.quaternary, in: Circle())
             Text(item.title).lineLimit(1)
             Spacer(minLength: 6)
             Text(age).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -75,11 +75,9 @@ struct ActivityView: View {
                             .frame(width: 70, alignment: .trailing)
                     }
                 }
-                .scrollContentBackground(.hidden)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.paper)
         .navigationTitle("Activity")
         .toolbar {
             Button(action: model.clearHistory) { Label("Clear Activity", systemImage: "trash") }

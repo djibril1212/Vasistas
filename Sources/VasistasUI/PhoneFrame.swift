@@ -54,10 +54,11 @@ public struct PhoneFrame<Gestures: Gesture>: View {
 
             ZStack {
                 outer.fill(Color(white: 0.085))
+                    .shadow(color: .black.opacity(working ? 0.10 : 0.30), radius: 24, y: 12)
                 outer.strokeBorder(LinearGradient(colors: [Color(white: 0.42), Color(white: 0.16), Color(white: 0.30)],
                                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
                 ZStack {
-                    Theme.paper
+                    Color.black
                     if let image {
                         Image(nsImage: image).resizable().interpolation(.high)
                             .gesture(gesture(scale))
@@ -66,9 +67,9 @@ public struct PhoneFrame<Gestures: Gesture>: View {
                     }
                     if let highlight {
                         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        shape.fill(Theme.spectrum[0].opacity(0.20))
-                            .overlay(shape.strokeBorder(.black.opacity(0.7), lineWidth: 4))
-                            .overlay(shape.strokeBorder(Theme.spectrum[0], lineWidth: 2))
+                        shape.fill(Color.accentColor.opacity(0.22))
+                            .overlay(shape.strokeBorder(.white.opacity(0.85), lineWidth: 4.5))
+                            .overlay(shape.strokeBorder(Color.accentColor, lineWidth: 2.5))
                             .frame(width: max(14, highlight.width * scale + 6),
                                    height: max(14, highlight.height * scale + 6))
                             .position(x: highlight.midX * scale, y: highlight.midY * scale)

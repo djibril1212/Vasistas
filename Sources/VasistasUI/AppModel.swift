@@ -56,8 +56,8 @@ public struct PhoneState {
 @MainActor
 public final class AppModel: ObservableObject {
     @Published public var state = PhoneState()
-    @Published var showingApps = false
-    @Published var showingFind = false
+    @Published public var showingApps = false
+    @Published public var showingFind = false
     var showingSheet: Bool { showingApps || showingFind }
     public let store: Store
     let phone: any PhoneControl & Sendable

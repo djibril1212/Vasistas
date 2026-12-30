@@ -10,6 +10,11 @@ public struct Element: Codable, Equatable, Sendable {
     public var width: Int
     public var height: Int
 
+    public init(kind: String, label: String, value: String, x: Int, y: Int, width: Int, height: Int) {
+        (self.kind, self.label, self.value) = (kind, label, value)
+        (self.x, self.y, self.width, self.height) = (x, y, width, height)
+    }
+
     /// iOS names them like content: thin, long, and only worth a percentage.
     var isScrollBar: Bool {
         kind == "item" && value.hasSuffix("%") && min(width, height) <= 40 && max(width, height) >= 100

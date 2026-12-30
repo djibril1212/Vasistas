@@ -4,14 +4,14 @@ import VasistasKit
 import VasistasUI
 
 /// `vasistas-art icon FOLDER` writes a Mac iconset, `phone FOLDER` the icon of the iPhone app,
-/// and `readme FOLDER` the pictures of the README.
+/// `readme FOLDER` the pictures of the README, and `pages FOLDER` every page, light and dark.
 @main
 @MainActor
 enum Art {
     static func main() throws {
         let arguments = CommandLine.arguments
-        guard arguments.count == 3, ["icon", "readme", "phone"].contains(arguments[1]) else {
-            print("usage: vasistas-art icon|readme|phone FOLDER")
+        guard arguments.count == 3, ["icon", "readme", "phone", "pages"].contains(arguments[1]) else {
+            print("usage: vasistas-art icon|readme|phone|pages FOLDER")
             exit(64)
         }
         _ = NSApplication.shared
@@ -31,6 +31,16 @@ enum Art {
         } else {
             guard let demo = ImageRenderer(content: DemoPhone()).at(scale: 3) else {
                 throw Failure("Couldn't draw the demo screen.")
+            }
+            if arguments[1] == "pages" {
+                for page in ProcessInfo.processInfo.environment["PAGES"]?.components(separatedBy: ",")
+                    ?? ["iPhone", "Activity", "Agents", "Setup", "Open App", "Find"] {
+                    for dark in [true, false] {
+                        let name = "\(page)-\(dark ? "dark" : "light").png"
+                        try photographApp(screen: demo, page: page, dark: dark, to: folder.appendingPathComponent(name))
+                    }
+                }
+                return
             }
             try save(IconArt(), 0.25, folder.appendingPathComponent("icon.png"))
             try save(Hero(screen: demo), 2, folder.appendingPathComponent("hero.png"))
