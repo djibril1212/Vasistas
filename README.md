@@ -239,6 +239,14 @@ swift test
 swift run vasistas-art readme docs/assets   # redraw the pictures above
 ```
 
+For an end-to-end check, choose a dedicated iPhone simulator in Xcode,
+copy its identifier and run `./scripts/check-simulator.sh SIMULATOR-UDID`.
+This builds the runner, runs the Swift suite including the launcher test,
+then verifies a live XCTest session and its idle shutdown while polling
+`status`. It accepts both ready and locally blocked simulators. The check
+uses a temporary Vasistas home, leaves the test host on that simulator and
+never needs a signing team or a connected iPhone.
+
 To include the launcher integration test, prepare a disposable simulator
 build. This test replaces the generated host executable and verifies its
 signature and linked frameworks. It does not boot a simulator.
