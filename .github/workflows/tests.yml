@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the runner for a simulator
+        run: |
+          xcodebuild -version
+          xcodebuild -quiet build-for-testing -project Runner/VasistasRunner.xcodeproj \
+            -scheme VasistasRunner -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/runner"
+      - name: Build and test the Mac side
+        run: |
+          VASISTAS_TEST_HOST="$RUNNER_TEMP/runner/Build/Products/Debug-iphonesimulator/VasistasRunner-Runner.app" swift test
